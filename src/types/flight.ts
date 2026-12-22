@@ -52,6 +52,10 @@ export interface FlightTrackPoint {
   latitude: number;
   altitude: number;
   timestamp: number;
+  /** Reported ground speed, m/s. */
+  speed?: number;
+  /** Reported track over the ground, degrees. */
+  heading?: number;
 }
 
 export interface FlightSearchResult {

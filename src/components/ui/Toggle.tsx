@@ -1,25 +1,20 @@
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '../../utils/cn';
 
-type ToggleProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  active?: boolean;
-};
+type ToggleProps = ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean };
 
-/** Renders a button styled by active; callers control its state and handle clicks through forwarded button props. */
-export function Toggle({ active = false, className, children, ...props }: ToggleProps) {
+/** A small on/off chip for picking several values from a set. */
+export function Toggle({ active = false, className, ...props }: ToggleProps) {
   return (
     <button
       type="button"
+      aria-pressed={active}
       className={cn(
-        'rounded-full border px-3 py-1 text-xs transition',
-        active
-          ? 'border-cyan-400 bg-cyan-400/10 text-cyan-200'
-          : 'border-white/10 text-slate-300 hover:text-white',
+        'inline-flex min-h-8 items-center gap-1.5 rounded-control border px-2.5 text-[0.8125rem] transition',
+        active ? 'border-accent bg-accent/15 text-ink' : 'border-line/20 text-muted hover:border-line/50 hover:text-ink',
         className,
       )}
       {...props}
-    >
-      {children}
-    </button>
+    />
   );
 }

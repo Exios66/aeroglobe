@@ -1,16 +1,11 @@
 import type { InputHTMLAttributes } from 'react';
 import { cn } from '../../utils/cn';
 
-type SliderProps = InputHTMLAttributes<HTMLInputElement>;
-
-export function Slider({ className, type = 'range', ...props }: SliderProps) {
+export function Slider({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
   return (
     <input
-      type={type}
-      className={cn(
-        'h-2 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-cyan-400',
-        className,
-      )}
+      type="range"
+      className={cn('h-6 w-full cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-45', className)}
       {...props}
     />
   );

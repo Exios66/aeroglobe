@@ -4,6 +4,13 @@ import { FlightPoller } from '../services/flightPoller';
 import { shouldPollApi } from '../services/api';
 import { dataBaseUrl, hourCounts, loadLatestStates } from '../services/staticData';
 
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** How far behind now the clock must be before the API is asked for past traffic. */
+const HISTORICAL_AFTER_MS = 2 * 60_000;
+
 const POLLING_ENABLED = shouldPollApi(import.meta.env);
 
 type FlightDataState = {
@@ -58,22 +65,22 @@ export function useFlightData() {
         setFlights(states, Number.isFinite(latestContact) ? new Date(latestContact * 1000) : null);
         useCatalogStore.getState().setIndex(records, airports, airlines, day.date);
         const ui = useUiStore.getState();
-        ui.setDataDays(days.map(({ date, source }) => ({ date, source })));
+        ui.setDataDays(days.map(({ date, source, attribution }) => ({ date, source, attribution })));
         const counts = hourCounts(day.hours);
         for (const failed of unavailableHours) if (failed >= 0 && failed < 24) counts[failed] = 0;
         ui.setDayHours(counts);
         ui.setLoadedHour(hour.h);
-        ui.setPlaybackPlaying(false);
-        const uiState = useUiStore.getState();
-        const pendingSeek = uiState.pendingSeek;
+        const { pendingSeek } = useUiStore.getState();
         if (pendingSeek) {
           ui.setPendingSeek(null);
-          ui.setPlaybackTime(pendingSeek.time);
+          ui.seek(pendingSeek.time.getTime());
           ui.setPlaybackPlaying(pendingSeek.playing);
+        } else if (selectedHour != null) {
+          ui.seek(Date.parse(`${day.date}T${String(hour.h).padStart(2, '0')}:00:00.000Z`));
         } else {
-          ui.setPlaybackTime(selectedHour == null
-            ? null
-            : new Date(Date.parse(`${day.date}T${String(hour.h).padStart(2, '0')}:00:00.000Z`)));
+          // A null time lets the globe open the recording where it is most interesting.
+          ui.setPlaybackTime(null);
+          ui.setPlaybackPlaying(!prefersReducedMotion());
         }
         const degraded = unavailableHours.length > 0 ? `; hour ${unavailableHours.join(', ')} unavailable` : '';
         setStatus({
@@ -101,7 +108,10 @@ export function useFlightData() {
     if (!POLLING_ENABLED) return undefined;
 
     const poller = new FlightPoller({
-      getPlaybackTime: () => useUiStore.getState().playbackTime,
+      getPlaybackTime: () => {
+        const { seekRequest } = useUiStore.getState();
+        return seekRequest && Date.now() - seekRequest.time > HISTORICAL_AFTER_MS ? new Date(seekRequest.time) : null;
+      },
       onData: (response) => {
         setFlights(response.flights);
         setStatus({
@@ -120,6 +130,9 @@ export function useFlightData() {
       },
     });
 
+    // Live traffic runs in real time; between polls the motion model carries it forward.
+    useUiStore.getState().setPlaybackSpeed(1);
+    useUiStore.getState().setPlaybackPlaying(true);
     poller.start();
     return () => {
       poller.stop();

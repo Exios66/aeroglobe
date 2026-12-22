@@ -1,8 +1,11 @@
 import { create } from 'zustand';
+import { Fleet } from '../sim/fleet';
 import type { Flight, FlightDetail } from '../types/flight';
 
 interface FlightStoreState {
   flights: Map<string, Flight>;
+  /** Motion model of `flights`. Rebuilt when positions change, never when a detail arrives. */
+  fleet: Fleet | null;
   selectedFlightId: string | null;
   lastUpdated: Date | null;
   setFlights: (states: Flight[], updatedAt?: Date | null) => void;
@@ -12,6 +15,7 @@ interface FlightStoreState {
 
 export const useFlightStore = create<FlightStoreState>((set) => ({
   flights: new Map(),
+  fleet: null,
   selectedFlightId: null,
   lastUpdated: null,
   setFlights: (states, updatedAt) =>
@@ -29,7 +33,11 @@ export const useFlightStore = create<FlightStoreState>((set) => ({
           track: flight.track ?? existing?.track,
         });
       }
-      return { flights: next, lastUpdated: updatedAt === undefined ? new Date() : updatedAt };
+      return {
+        flights: next,
+        fleet: new Fleet(Array.from(next.values())),
+        lastUpdated: updatedAt === undefined ? new Date() : updatedAt,
+      };
     }),
   setFlightDetail: (icao24, detail) =>
     set((state) => {

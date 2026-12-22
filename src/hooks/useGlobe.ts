@@ -1,283 +1,295 @@
-import { ClockRange, Rectangle, JulianDate, defined, ScreenSpaceEventType, type Cartesian2, type Viewer } from 'cesium';
-import { useEffect, useMemo, useRef } from 'react';
-import { getFlightIdFromEntity, syncAircraftEntities } from '../globe/entities';
-import { applyDarkSkin, applyLightSkin } from '../globe/layers';
-import { clearFlightPaths, drawFlightPath } from '../globe/paths';
-import { flyToFlight } from '../globe/camera';
-import {
-  drawTzTicks,
-  hideTzOverlay,
-  loadTzZones,
-  showTzOverlay,
-  tzBoundaryCrossings,
-} from '../globe/tzLayer';
-import { clearFlightTrails, syncFlightTrails } from '../globe/trails';
-import { useUiStore, useFlightStore, useCatalogStore } from '../store';
-import { useVisibleFlights } from './useVisibleFlights';
-import { playbackBounds } from '../utils/playback';
-import { dataBaseUrl } from '../services/staticData';
+import { JulianDate, ScreenSpaceEventHandler, ScreenSpaceEventType, ClockRange, type Cartesian2, type Viewer } from 'cesium';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createAirportLayer } from '../globe/airportLayer';
+import { createCameraDirector } from '../globe/cameraDirector';
+import { createEnvironment } from '../globe/environment';
+import { createFleetLayer } from '../globe/fleetLayer';
+import { useGlobeApi } from '../globe/globeApi';
+import { createLogbookArcs } from '../globe/logbookArcs';
+import { createQualityGovernor } from '../globe/quality';
+import { createSelectionLayer } from '../globe/selectionLayer';
+import { createTzLayer } from '../globe/tzLayer';
 import { useLogbookStore } from '../logbook/logbookStore';
-import { clearLogbookArcs, syncLogbookArcs } from '../globe/logbookArcs';
+import type { EvaluateOptions } from '../sim/fleet';
+import { PROJECTION_HORIZON_S, timeWindow } from '../sim/timeWindow';
+import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore, type TrailLength } from '../store';
+import { useReducedMotion } from './useMediaQuery';
+import { useTheme } from './useTheme';
+import { useVisibleFlights } from './useVisibleFlights';
+
+/** Seconds of flight behind each aircraft. */
+const TAIL_SECONDS: Record<TrailLength, number> = { off: 0, short: 150, long: 600 };
+
+/** How often the clock is published to React while playing. The globe itself updates every frame. */
+const PUBLISH_MS = 250;
+
+function createScene(viewer: Viewer) {
+  const locate = (icao24: string) => {
+    const { fleet, flights } = useFlightStore.getState();
+    const { settings } = useSettingsStore.getState();
+    const seconds = JulianDate.toDate(viewer.clock.currentTime).getTime() / 1000;
+    const sample = fleet?.sample(icao24, seconds, { project: settings.projectMotion, horizonS: PROJECTION_HORIZON_S });
+    if (sample) return sample;
+    const flight = flights.get(icao24);
+    return flight
+      ? { longitude: flight.longitude, latitude: flight.latitude, altitudeM: flight.baroAltitude ?? 0, headingDeg: flight.trueTrack ?? 0 }
+      : null;
+  };
+  return {
+    environment: createEnvironment(viewer),
+    quality: createQualityGovernor(viewer, (stats) => {
+      if (useSettingsStore.getState().settings.showFps) useUiStore.getState().setRenderStats(stats);
+    }),
+    airports: createAirportLayer(viewer),
+    zones: createTzLayer(viewer, (hover) => useUiStore.getState().setTzHover(hover)),
+    logbook: createLogbookArcs(viewer),
+    selection: createSelectionLayer(viewer),
+    fleet: createFleetLayer(viewer),
+    director: createCameraDirector(viewer, locate),
+  };
+}
+
+type Scene = ReturnType<typeof createScene>;
 
 /**
- * Synchronizes visible aircraft, skin, and selected flight paths with a Cesium viewer.
- * Flies to a visible selected flight when its ID, its visibility, or the viewer changes;
- * redraws its path when the detail object is replaced. Aircraft clicks
- * update the selection; cleanup removes the click action. A null viewer has no effects.
- * Playback uses the visible selected track when it has at least two points, otherwise
- * all visible tracks. The clock is clamped to those bounds and advances by playbackSpeed
- * recorded seconds per real second. Missing bounds disable animation; reaching the end
- * stops playback. Clock ticks publish playback time without seeking the clock back.
+ * Connects the stores to the globe. The scene modules own all drawing; this hook decides what
+ * they show and when. The Cesium clock is the only clock: the interface asks for a time through
+ * `uiStore.seek`, and the clock reports back through `playbackTime`.
  */
 export function useGlobe(viewer: Viewer | null) {
+  const [scene, setScene] = useState<Scene | null>(null);
+  const flights = useFlightStore((state) => state.flights);
+  const fleet = useFlightStore((state) => state.fleet);
+  const selectedId = useFlightStore((state) => state.selectedFlightId);
   const visibleFlights = useVisibleFlights();
-  const selectedFlightId = useFlightStore((state) => state.selectedFlightId);
-  const selectFlight = useFlightStore((state) => state.selectFlight);
-  const globeSkin = useUiStore((state) => state.globeSkin);
-  const followFlight = useUiStore((state) => state.followFlight);
-  const playbackTime = useUiStore((state) => state.playbackTime);
-  const playbackPlaying = useUiStore((state) => state.playbackPlaying);
-  const playbackSpeed = useUiStore((state) => state.playbackSpeed);
+  const settings = useSettingsStore((state) => state.settings);
+  const theme = useTheme();
+  const reducedMotion = useReducedMotion();
+  const airports = useCatalogStore((state) => state.airports);
+  const drawer = useUiStore((state) => state.drawer);
+  const playing = useUiStore((state) => state.playbackPlaying);
+  const speed = useUiStore((state) => state.playbackSpeed);
+  const seekRequest = useUiStore((state) => state.seekRequest);
+  const followMode = useUiStore((state) => state.followMode);
   const tzOverlayOpen = useUiStore((state) => state.tzOverlayOpen);
-  const logbookPanelOpen = useLogbookStore((state) => state.panelOpen);
-  const clockPublishedTime = useRef(false);
-  const appliedPlaybackMs = useRef<number | null>(null);
+  const nextHour = useUiStore((state) => (state.loadedHour != null && (state.dayHours[state.loadedHour + 1] ?? 0) > 0
+    ? state.loadedHour + 1
+    : null));
+  const logbookEntries = useLogbookStore((state) => state.entries);
 
-  const selectedFlight = useMemo(() => {
-    return visibleFlights.find((flight) => flight.icao24 === selectedFlightId) ?? null;
-  }, [selectedFlightId, visibleFlights]);
-
-  const selectedFlightRef = useRef(selectedFlight);
-  selectedFlightRef.current = selectedFlight;
-  // The store keeps the same detail reference across polls, so this changes only when replaced.
-  const selectedDetail = selectedFlight?.detail;
-  const selectedTrack = selectedFlight?.track;
-  const selectedVisible = Boolean(selectedFlight);
-  const bounds = useMemo(() => playbackBounds(
-    selectedFlight?.track && selectedFlight.track.length > 1 ? [selectedFlight] : visibleFlights,
-  ), [selectedFlight, visibleFlights]);
+  const selected = selectedId ? flights.get(selectedId) ?? null : null;
+  const options = useRef<EvaluateOptions>({ project: true, horizonS: PROJECTION_HORIZON_S, tailS: 0 });
+  /** Set whenever something other than the clock changes what the next frame must show. */
+  const dirty = useRef(true);
 
   useEffect(() => {
-    if (!viewer) return;
-    if (!bounds) {
-      viewer.clock.shouldAnimate = false;
-      return;
-    }
-    viewer.clock.startTime = JulianDate.fromDate(new Date(bounds[0]));
-    viewer.clock.stopTime = JulianDate.fromDate(new Date(bounds[1]));
-    viewer.clock.clockRange = ClockRange.CLAMPED;
-    viewer.clock.multiplier = playbackSpeed;
-    viewer.clock.shouldAnimate = playbackPlaying;
-  }, [bounds, playbackPlaying, playbackSpeed, viewer]);
-
-  useEffect(() => {
-    const skipSync = clockPublishedTime.current;
-    clockPublishedTime.current = false;
-    if (!viewer || !bounds) return;
-    const targetMs = playbackTime?.getTime() ?? bounds[1];
-    const userMovedTime = appliedPlaybackMs.current !== targetMs;
-    appliedPlaybackMs.current = targetMs;
-    if (skipSync) return;
-    if (!userMovedTime && viewer.clock.currentTime) {
-      const currentMs = JulianDate.toDate(viewer.clock.currentTime).getTime();
-      if (currentMs >= bounds[0] && currentMs <= bounds[1]) return;
-    }
-    viewer.clock.currentTime = JulianDate.fromDate(new Date(targetMs));
-  }, [bounds, playbackTime, viewer]);
-
-  useEffect(() => {
-    if (!viewer) return;
-    let lastPublished = 0;
-    return viewer.clock.onTick.addEventListener(() => {
-      if (!viewer.clock.shouldAnimate || !useUiStore.getState().playbackPlaying) return;
-      const complete = JulianDate.greaterThanOrEquals(viewer.clock.currentTime, viewer.clock.stopTime);
-      if (Date.now() - lastPublished >= 1000 || complete) {
-        lastPublished = Date.now();
-        clockPublishedTime.current = true;
-        useUiStore.getState().setPlaybackTime(JulianDate.toDate(viewer.clock.currentTime));
-      }
-      if (complete) useUiStore.getState().setPlaybackPlaying(false);
-    });
-  }, [viewer]);
-
-  useEffect(() => {
-    if (!viewer) {
-      return;
-    }
-
-    syncAircraftEntities(viewer, visibleFlights, selectedFlightId);
-    syncFlightTrails(viewer, visibleFlights, selectedFlightId);
-  }, [selectedFlightId, viewer, visibleFlights]);
-
-  useEffect(() => {
-    if (!viewer) return;
-    const refresh = () => {
-      syncFlightTrails(viewer, visibleFlights, selectedFlightId);
-      // The aircraft LOD follows the camera so shapes stay readable after zooms.
-      syncAircraftEntities(viewer, visibleFlights, selectedFlightId);
-    };
-    const removeMoveEnd = viewer.camera.moveEnd.addEventListener(refresh);
-    // Follow-playback moves the camera every frame without moveEnd; a throttled post-update
-    // pass keeps the LOD current as thresholds are crossed mid-flight (sync short-circuits
-    // cheaply per entity, so the extra passes are nearly free). Partial test mocks may omit
-    // the scene, so the listener is optional here.
-    let lastLodPass = 0;
-    const removePostUpdate = viewer.scene?.postUpdate?.addEventListener?.(
-      () => {
-        const now = Date.now();
-        if (now - lastLodPass < 500) return;
-        lastLodPass = now;
-        syncAircraftEntities(viewer, visibleFlights, selectedFlightId);
-      },
-    ) ?? (() => undefined);
+    if (!viewer) return undefined;
+    const created = createScene(viewer);
+    setScene(created);
+    useGlobeApi.getState().setApi(created.director);
     return () => {
-      removeMoveEnd();
-      removePostUpdate();
+      useGlobeApi.getState().setApi(null);
+      setScene(null);
+      if (!viewer.isDestroyed()) for (const part of Object.values(created)) part.destroy();
     };
-  }, [selectedFlightId, viewer, visibleFlights]);
-
-  useEffect(() => {
-    if (!viewer) return;
-    return () => clearFlightTrails(viewer);
   }, [viewer]);
 
+  // Look.
   useEffect(() => {
-    if (!viewer) {
-      return;
-    }
+    if (!scene) return;
+    scene.environment.update(settings, theme);
+    scene.quality.setMode(settings.quality);
+    scene.airports.setShown(settings.airports);
+    scene.airports.setTheme(theme);
+    scene.zones.setTheme(theme);
+    scene.logbook.setTheme(theme);
+    scene.fleet.setStyle({
+      palette: settings.altitudePalette,
+      scale: settings.aircraftScale,
+      trails: settings.trails !== 'off',
+      labels: settings.labels,
+      theme,
+    });
+    scene.director.setAutoRotate(settings.autoRotate && !reducedMotion);
+    scene.director.setReducedMotion(reducedMotion);
+    options.current = {
+      project: settings.projectMotion,
+      horizonS: PROJECTION_HORIZON_S,
+      tailS: TAIL_SECONDS[settings.trails],
+    };
+    if (!settings.showFps) useUiStore.getState().setRenderStats(null);
+    dirty.current = true;
+    viewer?.scene.requestRender();
+  }, [scene, settings, theme, reducedMotion, viewer]);
 
-    if (globeSkin === 'dark') {
-      applyDarkSkin(viewer);
-    } else {
-      applyLightSkin(viewer);
+  // Traffic.
+  const mask = useMemo(() => {
+    if (!fleet || visibleFlights.length === flights.size) return null;
+    const next = new Uint8Array(fleet.count);
+    for (const flight of visibleFlights) {
+      const slot = fleet.slotOf(flight.icao24);
+      if (slot >= 0) next[slot] = 1;
     }
-  }, [globeSkin, viewer]);
+    return next;
+  }, [fleet, flights, visibleFlights]);
 
-  // Effect A: fly only when the selection (or viewer) changes, not on every poll.
   useEffect(() => {
-    const flight = selectedFlightRef.current;
-    if (!viewer || !flight) {
-      return;
-    }
-
-    flyToFlight(viewer, flight);
-  }, [selectedFlightId, selectedVisible, viewer]);
+    if (!scene) return;
+    scene.fleet.setFleet(fleet);
+    scene.fleet.setVisible(mask);
+    scene.fleet.setSelected(selectedId);
+    dirty.current = true;
+    viewer?.scene.requestRender();
+  }, [scene, fleet, mask, selectedId, viewer]);
 
   useEffect(() => {
-    if (!viewer) return;
-    viewer.trackedEntity = followFlight && selectedFlightId
-      ? viewer.entities.getById(`flight-${selectedFlightId}`)
-      : undefined;
-  }, [followFlight, selectedFlightId, viewer, visibleFlights]);
+    scene?.airports.setAirports(airports);
+  }, [scene, airports]);
 
-  // Effect B: draw or clear the flight path.
   useEffect(() => {
-    if (!viewer) {
-      return;
-    }
+    scene?.selection.show(selected, fleet, {
+      palette: settings.altitudePalette,
+      theme,
+      project: settings.projectMotion,
+    });
+    viewer?.scene.requestRender();
+  }, [scene, selected, fleet, settings.altitudePalette, settings.projectMotion, theme, viewer]);
 
-    const flight = selectedFlightRef.current;
-    if (flight?.detail || flight?.track) {
-      drawFlightPath(viewer, flight);
-    } else {
-      clearFlightPaths(viewer);
-    }
-  }, [selectedFlightId, selectedDetail, selectedTrack, viewer]);
-
-  // Effect T: time-zone overlay lifecycle + route boundary ticks (spec §6.4 / criterion 6).
   useEffect(() => {
-    if (!viewer) return;
-    const tzOpen = useUiStore.getState().tzOverlayOpen;
-    if (!tzOpen) {
-      hideTzOverlay(viewer);
-      useUiStore.getState().setRouteTzCrossings(null);
-      useUiStore.getState().setTzHover(null);
-      return;
-    }
+    if (!scene) return;
+    const coordinates = (icao: string): [number, number] | undefined => {
+      const row = airports.get(icao);
+      return row ? [row[6], row[5]] : undefined;
+    };
+    scene.logbook.show(drawer === 'logbook' ? logbookEntries : [], coordinates);
+    viewer?.scene.requestRender();
+  }, [scene, drawer, logbookEntries, airports, viewer]);
 
+  const origin = selected?.detail?.originCoordinates;
+  const destination = selected?.detail?.destinationCoordinates;
+  useEffect(() => {
+    if (!scene) return undefined;
     let cancelled = false;
-    const base = dataBaseUrl(import.meta.env);
-    void loadTzZones(base)
-      .then((zones) => {
-        if (cancelled) return;
-        showTzOverlay(viewer);
-        const flight = useFlightStore.getState().flights.get(selectedFlightId ?? '') ?? null;
-        const crossings = tzBoundaryCrossings(
-          flight?.detail?.originCoordinates,
-          flight?.detail?.destinationCoordinates,
-          zones,
-        );
-        drawTzTicks(viewer, crossings);
-        useUiStore.getState().setRouteTzCrossings(crossings.length || null);
-        // Frame the route so its crossings are visible without hunting for them; skipped
-        // while the user is following the plane, which owns the camera.
-        if (
-          crossings.length > 0
-          && !useUiStore.getState().followFlight
-          && flight?.detail?.originCoordinates && flight.detail.destinationCoordinates
-        ) {
-          // originCoordinates is [lon, lat] per the flights detail contract.
-          const [dlon1, dlat1] = flight.detail.originCoordinates as [number, number];
-          const [dlon2, dlat2] = flight.detail.destinationCoordinates as [number, number];
-          viewer.camera.flyTo({
-            destination: Rectangle.fromDegrees(
-              Math.min(dlon1, dlon2) - 3,
-              Math.min(dlat1, dlat2) - 2,
-              Math.max(dlon1, dlon2) + 3,
-              Math.max(dlat1, dlat2) + 2,
-            ),
-            duration: 1.6,
-          });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) useUiStore.getState().setRouteTzCrossings(null);
-      });
-
+    void scene.zones.show(tzOverlayOpen, origin, destination).then((crossings) => {
+      if (!cancelled) useUiStore.getState().setRouteTzCrossings(crossings || null);
+    });
     return () => {
       cancelled = true;
     };
-  }, [tzOverlayOpen, selectedFlightId, selectedDetail, viewer]);
+  }, [scene, tzOverlayOpen, origin, destination]);
 
-  // Effect L: logbook arcs reflect every logged entry while the panel is open.
+  // Camera.
+  const selectedLoaded = Boolean(selected);
+  useEffect(() => {
+    if (scene && selectedId && selectedLoaded) scene.director.flyToFlight(selectedId);
+    if (!selectedId) useUiStore.getState().setFollowMode('free');
+  }, [scene, selectedId, selectedLoaded]);
+
+  useEffect(() => {
+    scene?.director.setFollow(followMode, selectedId && fleet ? fleet.slotOf(selectedId) : -1);
+  }, [scene, followMode, selectedId, fleet]);
+
+  // Clock.
+  const range = useMemo(
+    () => timeWindow(fleet, settings.projectMotion, nextHour !== null),
+    [fleet, settings.projectMotion, nextHour],
+  );
+
+  useEffect(() => {
+    useUiStore.getState().setTimeWindow(range);
+    if (!viewer || !range) return;
+    const { clock } = viewer;
+    clock.startTime = JulianDate.fromDate(new Date(range.start));
+    clock.stopTime = JulianDate.fromDate(new Date(range.end));
+    clock.clockRange = ClockRange.CLAMPED;
+    const now = useUiStore.getState().playbackTime?.getTime();
+    // Keep the time across refreshes of the same recording; otherwise open on the last observation
+    // when the interest lies ahead of it, or on the first when the recording itself is the story.
+    const opening = range.end > range.recordedEnd ? range.recordedEnd : range.start;
+    const target = now != null && now >= range.start && now <= range.end ? now : opening;
+    clock.currentTime = JulianDate.fromDate(new Date(target));
+    if (target !== now) useUiStore.getState().setPlaybackTime(new Date(target));
+    dirty.current = true;
+    viewer.scene.requestRender();
+  }, [range, viewer]);
+
+  useEffect(() => {
+    if (!viewer || !seekRequest) return;
+    viewer.clock.currentTime = JulianDate.fromDate(new Date(seekRequest.time));
+    viewer.scene.requestRender();
+  }, [seekRequest, viewer]);
+
   useEffect(() => {
     if (!viewer) return;
-    if (!logbookPanelOpen) {
-      clearLogbookArcs(viewer);
-      return;
-    }
-    const airports = useCatalogStore.getState().airports;
-    const coordinatesFor = (icao: string) => {
-      const row = airports.get(icao);
-      return row ? ([row[6], row[5]] as [number, number]) : undefined;
-    };
-    syncLogbookArcs(viewer, useLogbookStore.getState().entries, coordinatesFor);
-  }, [logbookPanelOpen, viewer]);
+    viewer.clock.multiplier = speed;
+    viewer.clock.shouldAnimate = playing && range !== null;
+    viewer.scene.requestRender();
+  }, [playing, speed, range, viewer]);
 
   useEffect(() => {
-    if (!viewer) {
-      return;
-    }
+    if (!viewer) return undefined;
+    let published = 0;
+    return viewer.clock.onTick.addEventListener(() => {
+      const ui = useUiStore.getState();
+      if (!ui.playbackPlaying || !viewer.clock.shouldAnimate) return;
+      const complete = JulianDate.greaterThanOrEquals(viewer.clock.currentTime, viewer.clock.stopTime);
+      if (Date.now() - published >= PUBLISH_MS || complete) {
+        published = Date.now();
+        ui.setPlaybackTime(JulianDate.toDate(viewer.clock.currentTime));
+      }
+      if (!complete) return;
+      if (nextHour !== null) {
+        // The next hour's file opens at the instant this one ended.
+        ui.setSelectedHour(nextHour);
+        ui.setPendingSeek({ time: JulianDate.toDate(viewer.clock.stopTime), playing: true });
+      } else if (useSettingsStore.getState().settings.loop && ui.timeWindow) {
+        const { start, recordedEnd, end } = ui.timeWindow;
+        ui.seek(end > recordedEnd ? recordedEnd : start);
+      } else {
+        ui.setPlaybackPlaying(false);
+      }
+    });
+  }, [viewer, nextHour]);
 
-    const handler = viewer.screenSpaceEventHandler;
-    handler.setInputAction((movement: { position?: Cartesian2 }) => {
-      if (!movement.position) {
+  useEffect(() => {
+    if (!viewer || !scene) return undefined;
+    let shown = NaN;
+    return viewer.scene.preUpdate.addEventListener(() => {
+      const { fleet: current } = useFlightStore.getState();
+      const seconds = JulianDate.toDate(viewer.clock.currentTime).getTime() / 1000;
+      const moved = seconds !== shown || dirty.current;
+      if (!current || !moved) {
+        scene.director.update(null);
         return;
       }
+      shown = seconds;
+      dirty.current = false;
+      const state = current.evaluate(seconds, options.current);
+      scene.fleet.update(state);
+      scene.director.update(state);
+    });
+  }, [viewer, scene]);
 
-      const picked = viewer.scene.pick(movement.position);
-      if (!defined(picked) || !('id' in picked)) {
-        return;
-      }
-
-      const flightId = getFlightIdFromEntity(picked.id);
-      if (flightId) {
-        selectFlight(flightId);
-      }
+  // Pointer.
+  useEffect(() => {
+    if (!viewer || !scene) return undefined;
+    const handler = new ScreenSpaceEventHandler(viewer.scene.canvas);
+    let hovered: string | null = null;
+    let lastHover = 0;
+    handler.setInputAction((event: { position: Cartesian2 }) => {
+      const hit = scene.fleet.pick(event.position);
+      if (hit) useFlightStore.getState().selectFlight(hit);
     }, ScreenSpaceEventType.LEFT_CLICK);
-
-    return () => {
-      handler.removeInputAction(ScreenSpaceEventType.LEFT_CLICK);
-    };
-  }, [selectFlight, viewer]);
+    handler.setInputAction((event: { endPosition: Cartesian2 }) => {
+      if (performance.now() - lastHover < 60) return;
+      lastHover = performance.now();
+      const hit = scene.fleet.pick(event.endPosition);
+      if (hit === hovered) return;
+      hovered = hit;
+      viewer.scene.canvas.style.cursor = hit ? 'pointer' : '';
+      scene.fleet.setHovered(hit);
+      viewer.scene.requestRender();
+    }, ScreenSpaceEventType.MOUSE_MOVE);
+    return () => handler.destroy();
+  }, [viewer, scene]);
 }

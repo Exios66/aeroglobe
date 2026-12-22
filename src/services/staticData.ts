@@ -157,6 +157,8 @@ export async function fetchChunkStates(base: string, file: string, revision = ''
           latitude: point.lat,
           altitude: point.altFt === null ? 0 : point.altFt / 3.28084,
           timestamp: point.t,
+          speed: point.gsKt * 0.514444,
+          heading: point.trk,
         })),
     });
   }
