@@ -14,7 +14,10 @@ export interface CameraView {
 
 /** What the interface may ask of the globe. Every move is instant when reduced motion is on. */
 export interface GlobeApi {
+  /** Puts the camera exactly there. */
   flyTo(view: CameraView, seconds?: number): void;
+  /** Shows a place from above, in the middle of the globe's free area. `height` is for a large one. */
+  flyOver(place: Pick<CameraView, 'longitude' | 'latitude' | 'height'>): void;
   flyToFlight(icao24: string): void;
   /** Frames both ends of the flight's route; does nothing when either is unknown. */
   viewRoute(flight: Flight): void;

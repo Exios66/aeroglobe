@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { globeCredits } from '../../src/globe/environment';
+import { globeCredits, lampStrength } from '../../src/globe/environment';
 import { dayGrade, lampGrade, narrowStars, skyGrade } from '../../src/globe/pictures';
 
 const graded = (grade: (pixels: Uint8ClampedArray) => void, rgb: [number, number, number]) => {
@@ -22,6 +22,21 @@ describe('globeCredits', () => {
   it('links the OpenStreetMap credit to its copyright page', () => {
     const osm = globeCredits({ globeStyle: 'street', borders: true }).find((credit) => credit.label.includes('OpenStreetMap'));
     expect(osm?.href).toBe('https://www.openstreetmap.org/copyright');
+  });
+});
+
+describe('lampStrength', () => {
+  it('is full over a continent, faint low over a city, and steady in between', () => {
+    expect(lampStrength(15_000_000)).toBe(1);
+    expect(lampStrength(1_500_000)).toBeCloseTo(1, 6);
+    expect(lampStrength(100_000)).toBeCloseTo(0.1, 6);
+    expect(lampStrength(300)).toBe(0.1);
+    const between = [700_000, 400_000, 200_000, 120_000].map(lampStrength);
+    expect(between).toEqual([...between].sort((a, b) => b - a));
+  });
+
+  it('copes with a camera below sea level', () => {
+    expect(lampStrength(-20)).toBe(0.1);
   });
 });
 

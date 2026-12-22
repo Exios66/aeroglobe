@@ -1,34 +1,38 @@
-import { useTraffic } from '../../hooks/useVisibleFlights';
-import { useMissingDay } from '../../hooks/useShareLink';
-import { useFlightStore, useSettingsStore, useUiStore } from '../../store';
+import { useMissingFromLink, type MissingFromLink } from '../../hooks/useShareLink';
+import { useTraffic } from '../../hooks/useTraffic';
+import { shouldPollApi } from '../../services/api';
+import { useSettingsStore, useUiStore } from '../../store';
+import { formatDay } from '../../utils/format';
 import { Button } from '../ui/Button';
 import { describePicture } from './describePicture';
-import { formatDay } from '../../utils/format';
 import { useFeed } from './feed';
+
+/** What a shared link asked for and did not get. */
+function describeMissing({ part, value }: MissingFromLink): string {
+  if (part === 'day') return `The link was to ${formatDay(Date.parse(`${value}T12:00:00Z`), 'utc')}, which is no longer available`;
+  if (part === 'hour') return `The link was to ${value.padStart(2, '0')}:00 UTC, an hour with no data`;
+  return `The aircraft in the link, ${value.toUpperCase()}, is not among these`;
+}
 
 /** One sentence saying exactly what the globe shows: how many aircraft, whose data, and when. */
 export function StatusLine() {
   const { source, stale, isLoading, error, retry } = useFeed();
-  const total = useFlightStore((state) => state.flights.size);
-  const shown = useTraffic().flights.length;
+  const { flights, total, loaded } = useTraffic();
   const time = useUiStore((state) => state.playbackTime);
   const range = useUiStore((state) => state.timeWindow);
-  const missingDay = useMissingDay((state) => state.day);
+  const missing = useMissingFromLink((state) => state.missing);
   const clock = useSettingsStore((state) => state.settings.clock);
 
-  if (error) {
-    return (
-      <div role="alert" className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-danger">
-          {total ? 'Aircraft data stopped updating' : 'Aircraft data did not load'}
-          {`: ${error}`}
-        </span>
-        <Button className="min-h-8" onClick={retry}>Retry</Button>
-      </div>
-    );
-  }
-  if (!total) {
-    return (
+  const failure = error && (
+    <div role="alert" className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-danger">
+        {loaded.size && shouldPollApi(import.meta.env) ? 'Aircraft data stopped updating.' : 'Aircraft data did not load. Check your connection and try again.'}
+      </span>
+      <Button className="min-h-8" onClick={retry}>Retry</Button>
+    </div>
+  );
+  if (!loaded.size) {
+    return failure || (
       <p role="status" className="text-muted">
         {isLoading ? 'Loading aircraft positions' : 'No aircraft in this recording'}
       </p>
@@ -36,18 +40,17 @@ export function StatusLine() {
   }
 
   const { text, projected, note } = describePicture({
-    source, stale, shown, total, time: time?.getTime() ?? null, range, clock,
+    source, stale, shown: flights.length, total, loaded: loaded.size, time: time?.getTime() ?? null, range, clock,
   });
   return (
-    <p className="figures text-ink/85" aria-busy={isLoading}>
-      {text}
-      {projected && <span className="block text-projected">{projected}</span>}
-      {note && <span className="block text-muted">{note}</span>}
-      {missingDay && (
-        <span className="block text-muted">
-          {`The link was to ${formatDay(Date.parse(`${missingDay}T12:00:00Z`), 'utc')}, which is no longer available`}
-        </span>
-      )}
-    </p>
+    <>
+      <p className="figures text-ink/85" aria-busy={isLoading}>
+        {text}
+        {projected && <span className="block text-projected">{projected}</span>}
+        {note && <span className="block text-muted">{note}</span>}
+        {missing && <span className="block text-muted">{describeMissing(missing)}</span>}
+      </p>
+      {failure}
+    </>
   );
 }

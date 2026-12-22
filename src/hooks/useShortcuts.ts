@@ -16,7 +16,10 @@ export function useShortcuts(): void {
         if (!search) return;
         event.preventDefault();
         search.focus();
+        // It cannot take focus while it is hidden.
+        if (document.activeElement !== search) return;
         search.select();
+        search.click();
       } else if (event.key === ' ' && !event.repeat && !target.closest(USES_SPACE)) {
         event.preventDefault();
         togglePlayback();

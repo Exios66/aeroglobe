@@ -193,7 +193,13 @@ export async function fetchChunkStates(base: string, file: string, revision = ''
 /** Fetches the per-day flights index. */
 export async function fetchFlightsIndex(base: string, file: string, revision = ''): Promise<FlightRecord[]> {
   const body = await fetchJson<{ v: number; flights: FlightRecord[] }>(base, file, revision);
-  return body.flights ?? [];
+  return Array.isArray(body.flights) ? body.flights : [];
+}
+
+/** Reference rows only add names, so a missing or damaged file must not keep the aircraft away. */
+async function fetchRows<T>(base: string, file: string, revision: string): Promise<T[]> {
+  const rows = await fetchJson<T[]>(base, file, revision).catch(() => []);
+  return Array.isArray(rows) ? rows : [];
 }
 
 /** Shorter than any scheduled hop: two airports this close are one aircraft passing both. */
@@ -254,7 +260,7 @@ export function buildFlightDetail(
  * one, plus the day's flights index and the airport and airline references. Flights without an
  * index entry keep their recorded data and have no detail.
  *
- * A failing hour chunk does not fail the whole load: the next populated hour is tried, and the
+ * A failing hour chunk does not fail the whole load: the nearest populated hour is tried, and the
  * failed hours come back in `unavailableHours` so the timeline can mark them as unavailable
  * (spec §7 — never fabricate positions for a missing hour).
  */
@@ -278,18 +284,21 @@ export async function loadLatestStates(
   const selected = day ? selectHour(day, requestedHour) : null;
   if (!day || !selected) throw new Error('the data catalog has no hours to load');
 
-  // Try the selected hour first, then every other populated hour, newest first.
+  // Try the selected hour first, then every other populated hour, nearest first.
+  const byDistance = (a: { h: number }, b: { h: number }) => (
+    Math.abs(a.h - selected.h) - Math.abs(b.h - selected.h) || b.h - a.h
+  );
   const populated = day.hours.filter((candidate) => candidate.aircraft > 0);
   const candidates = [
     selected,
-    ...populated.filter((candidate) => candidate.h !== selected.h).sort((a, b) => b.h - a.h),
-    latestHour(day) !== null ? day.hours.filter((h) => !populated.includes(h)).sort((a, b) => b.h - a.h) : [],
+    ...populated.filter((candidate) => candidate.h !== selected.h).sort(byDistance),
+    latestHour(day) !== null ? day.hours.filter((h) => !populated.includes(h)).sort(byDistance) : [],
   ].flat();
 
   const [records, airportRows, airlineRows] = await Promise.all([
     fetchFlightsIndex(base, day.flightsFile, catalog.generatedAt).catch(() => [] as FlightRecord[]),
-    fetchJson<AirportRow[]>(base, catalog.airportsFile, catalog.generatedAt).catch(() => [] as AirportRow[]),
-    fetchJson<AirlineRow[]>(base, catalog.airlinesFile, catalog.generatedAt).catch(() => [] as AirlineRow[]),
+    fetchRows<AirportRow>(base, catalog.airportsFile, catalog.generatedAt),
+    fetchRows<AirlineRow>(base, catalog.airlinesFile, catalog.generatedAt),
   ]);
 
   const unavailableHours: number[] = [];

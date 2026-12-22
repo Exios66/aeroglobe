@@ -72,6 +72,15 @@ describe('flightStore', () => {
     expect(useFlightStore.getState().flights.get('abc123')?.detail).toBe(replacement);
   });
 
+  it('lets go of the selected aircraft when new data does not have it', () => {
+    useFlightStore.getState().setFlights(SAMPLE_STATES);
+    useFlightStore.getState().selectFlight('abc123');
+    useFlightStore.getState().setFlights([SAMPLE_STATES[0]]);
+    expect(useFlightStore.getState().selectedFlightId).toBe('abc123');
+    useFlightStore.getState().setFlights([SAMPLE_STATES[1]]);
+    expect(useFlightStore.getState().selectedFlightId).toBeNull();
+  });
+
   it('accepts an unknown snapshot time without inventing a current update time', () => {
     useFlightStore.getState().setFlights([], null);
     expect(useFlightStore.getState().lastUpdated).toBeNull();

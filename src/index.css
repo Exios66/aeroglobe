@@ -125,6 +125,83 @@ select {
   }
 }
 
+/*
+ * Forced colours (Windows high contrast) flatten every background, so a choice marked by its fill
+ * needs the system's own highlight. They leave SVG alone, so a drawing's tokens are matched here by
+ * the attribute that names them: the tokens hold channels and cannot be set to a system colour.
+ */
+@media (forced-colors: active) {
+  label:has(:checked),
+  [aria-pressed='true'],
+  button[aria-expanded='true'],
+  [role='option'][aria-selected='true'],
+  [role='switch'][aria-checked='true'] > :last-child {
+    forced-color-adjust: none;
+    border-color: Highlight !important;
+    background: Highlight !important;
+    box-shadow: none !important;
+    color: HighlightText !important;
+  }
+
+  :is(label:has(:checked), [aria-pressed='true'], button[aria-expanded='true'], [role='option'][aria-selected='true']) * {
+    border-color: HighlightText !important;
+    background-color: transparent !important;
+    color: HighlightText !important;
+  }
+
+  [role='switch'] > :last-child > * {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  [role='switch'][aria-checked='true'] > :last-child > * {
+    background: HighlightText;
+  }
+
+  /* Here the bar is the picture, not the button around it. */
+  [aria-label='Traffic by hour'] button {
+    background: transparent !important;
+  }
+
+  [aria-label='Traffic by hour'] button > * {
+    forced-color-adjust: none;
+    background: CanvasText !important;
+  }
+
+  [aria-label='Traffic by hour'] [aria-pressed='true'] > * {
+    background: Highlight !important;
+  }
+
+  /* Altitude scales, which say nothing without their colours. */
+  [style*='linear-gradient'] {
+    forced-color-adjust: none;
+  }
+
+  svg :is([fill='rgb(var(--ink))'], [fill='rgb(var(--muted))']) {
+    fill: CanvasText;
+  }
+
+  svg :is([stroke='rgb(var(--ink))'], [stroke='rgb(var(--muted))'], [stroke='rgb(var(--line))']) {
+    stroke: CanvasText;
+  }
+
+  svg :is([fill='rgb(var(--space))'], [fill='rgb(var(--raised))']) {
+    fill: Canvas;
+  }
+
+  svg [stroke='rgb(var(--panel))'] {
+    stroke: Canvas;
+  }
+
+  svg [fill='rgb(var(--accent))'] {
+    fill: Highlight;
+  }
+
+  svg [stroke='rgb(var(--accent))'] {
+    stroke: Highlight;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .surface {
     background: rgb(var(--panel));

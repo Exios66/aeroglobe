@@ -6,9 +6,10 @@ import type { AirportRow } from '../services/staticData';
 import { EARTH_RADIUS_M, toNormal, type Vec3 } from '../sim/geodesy';
 import type { Theme } from '../hooks/useTheme';
 import { pointAt } from './cameraPath';
-import { createBoxes, placeBox } from './fleet/declutter';
-import { behindHorizon, createView, depthOf, updateView, windowX, windowY } from './fleet/projection';
+import { placeBox } from './fleet/declutter';
+import { behindHorizon, createView, depthOf, pastHorizonPlane, updateView, windowX, windowY } from './fleet/projection';
 import { claimedAirports, GLOBE_INK, textImage, whenFontReady } from './globeLines';
+import { textBoardOf } from './textBoard';
 
 /** Airport marks and IATA codes, thinned by zoom so the busiest fields appear first. */
 export interface AirportLayer {
@@ -129,7 +130,9 @@ interface Placed {
 export function createAirportLayer(viewer: Viewer): AirportLayer {
   const { scene, camera, canvas } = viewer;
   const view = createView();
-  const boxes = createBoxes(MAX_LABELS);
+  const board = textBoardOf(viewer);
+  const { boxes } = board;
+  let boardVersion = -1;
   let theme: Theme = 'night';
   let shown = true;
   let rows: Map<string, AirportRow> | null = null;
@@ -184,9 +187,21 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
     });
   };
 
-  /** Names the most prominent airports on screen that have room for their codes. */
+  /** Whether the Earth's edge would slice through a code here. The place is given relative to the camera. */
+  const cutByHorizon = (dx: number, dy: number, dz: number, depth: number, widthPx: number): boolean => {
+    const metresPerPixel = depth / view.pixelsPerMetre;
+    const down = (LINE_PX / 2) * metresPerPixel;
+    const across = widthPx * metresPerPixel;
+    const { upWC: up, rightWC: right } = camera;
+    const x = dx - up.x * down;
+    const y = dy - up.y * down;
+    const z = dz - up.z * down;
+    return pastHorizonPlane(view, x, y, z) || pastHorizonPlane(view, x + right.x * across, y + right.y * across, z + right.z * across);
+  };
+
+  /** Names the most prominent airports on screen that have room for their codes among the aircraft's names. */
   const chooseLabels = () => {
-    boxes.count = 0;
+    boxes.count = board.taken;
     let used = 0;
     for (let i = 0; i < airports.length && used < MAX_LABELS; i++) {
       const { code, position, reveal } = airports[i];
@@ -200,7 +215,9 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
       const x = windowX(view, dx, dy, dz, depth);
       const y = windowY(view, dx, dy, dz, depth);
       if (x < 0 || y < 0 || x > view.width || y > view.height) continue;
-      if (!placeBox(boxes, x - 8, y - LINE_PX / 2, 18 + code.length * CHARACTER_PX, LINE_PX)) continue;
+      const width = code.length * CHARACTER_PX;
+      if (cutByHorizon(dx, dy, dz, depth, width)) continue;
+      if (!placeBox(boxes, x - 8, y - LINE_PX / 2, 18 + width, LINE_PX)) continue;
       let label = pool[used];
       if (!label) {
         label = labels.add({
@@ -237,6 +254,7 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
     if (!fontReady) return;
     if (updateView(view, camera.positionWC, camera.viewMatrix as unknown as ArrayLike<number>,
       camera.frustum.projectionMatrix as unknown as ArrayLike<number>, canvas.clientWidth, canvas.clientHeight)) stale = true;
+    if (boardVersion !== board.version) stale = true;
     if (!stale) return;
     const wait = chosenAt + CHOOSE_MS - performance.now();
     if (wait > 0) {
@@ -248,6 +266,7 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
       return;
     }
     stale = false;
+    boardVersion = board.version;
     chosenAt = performance.now();
     chooseLabels();
   });

@@ -35,8 +35,12 @@ export function sourceName(source: string | null): string | null {
 interface Picture {
   source: string | null;
   stale: boolean;
+  /** Aircraft that pass the filters. */
   shown: number;
+  /** Aircraft on the globe at `time`. */
   total: number;
+  /** Aircraft in the data. Some are not on the globe: not heard from yet, or no longer. */
+  loaded: number;
   /** Unix milliseconds on the clock; null before the first tick. */
   time: number | null;
   range: TimeWindow | null;
@@ -45,14 +49,14 @@ interface Picture {
 }
 
 /** What the globe is showing, in words; `projected` is set once the clock passes the recording. */
-export function describePicture({ source, stale, shown, total, time, range, clock, now }: Picture): {
+export function describePicture({ source, stale, shown, total, loaded, time, range, clock, now }: Picture): {
   text: string;
   projected: string | null;
   note: string | null;
 } {
-  const count = shown === total
-    ? `${total.toLocaleString('en-GB')} aircraft`
-    : `${shown.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')} aircraft`;
+  const number = (value: number) => value.toLocaleString('en-GB');
+  const count = shown === total ? `${number(total)} aircraft` : `${number(shown)} of ${number(total)} aircraft`;
+  const recorded = shown === total && total < loaded ? `${count} on the globe, of ${number(loaded)}` : `${count},`;
   const observed = range ? Math.min(range.recordedEnd, time ?? range.recordedEnd) : time;
   const when = observed === null ? '' : ` on ${formatDay(observed, clock)} at ${formatClockWithZone(observed, clock)}`;
   const kind = sourceKind(source, stale, range?.recordedEnd ?? time, now);
@@ -60,7 +64,7 @@ export function describePicture({ source, stale, shown, total, time, range, cloc
 
   const text = {
     live: `${count}, live from OpenSky`,
-    recording: `${count}, recorded by ${sourceName(source)}${when}`,
+    recording: `${recorded} recorded by ${sourceName(source)}${when}`,
     simulated: `${count} in a simulated sample day${when && `, ${when.slice(4)}`}`,
     unknown: `${count}, source not stated${when && `, ${when.slice(4)}`}`,
   }[kind];

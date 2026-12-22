@@ -14,8 +14,8 @@ export function TzHoverChip() {
   if (!tzOverlayOpen || !tzHover) return null;
 
   return (
-    <div className="over-globe pointer-events-none absolute bottom-dock z-20 flex justify-center max-md:bottom-[calc(var(--phone-bars)+1.75rem)]">
-      <p role="status" className="surface figures flex gap-3 border-x border-t border-line/15 px-4 py-2 text-[0.8125rem]">
+    <div className="over-globe zone-chip pointer-events-none absolute z-20 flex justify-center">
+      <p role="status" className="surface figures flex gap-3 border border-line/15 px-4 py-2 text-[0.8125rem]">
         <span className="text-muted">{zoneName(tzHover.tzid)}</span>
         <span>{tzHover.local}</span>
       </p>

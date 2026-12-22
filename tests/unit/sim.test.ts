@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { groundMach, horizonDipDegrees, standardAtmosphere } from '../../src/sim/atmosphere';
-import { Fleet, HIDDEN, PROJECTED, RECORDED } from '../../src/sim/fleet';
+import { Fleet, HIDDEN, PROJECTED, RECORDED, SILENCE_LIMIT_S } from '../../src/sim/fleet';
 import { advance, distanceM, fromNormal, headingDelta, toNormal } from '../../src/sim/geodesy';
 import { daylightAt, subsolarPoint, sunElevation } from '../../src/sim/solar';
 import { timeWindow } from '../../src/sim/timeWindow';
@@ -142,6 +142,42 @@ describe('Fleet, between observations', () => {
     expect(turn(-1).bankDeg).toBeLessThan(-9);
   });
 
+  it('gives the reported speed and heading at an observation, however badly the positions are timed', () => {
+    const track = cruise(10, 50, 350, 220, [0, 20, 40, 44]).map((point, i) => ({
+      ...point, timestamp: [0, 18, 41, 43][i], speed: [210, 214, 219, 220][i], heading: [350, 355, 2, 4][i],
+    }));
+    const fleet = new Fleet([flight('a', track)]);
+    for (const point of track) {
+      const sample = fleet.sample('a', point.timestamp, OPTIONS)!;
+      expect(sample.speedMs).toBeCloseTo(point.speed, 3);
+      expect(headingDelta(point.heading, sample.headingDeg)).toBeCloseTo(0, 3);
+    }
+    const between = fleet.sample('a', 29.5, OPTIONS)!;
+    expect(between.speedMs).toBeCloseTo(216.5, 3);
+    expect(headingDelta(358.5, between.headingDeg)).toBeCloseTo(0, 3);
+  });
+
+  it('does not take a missing or impossible velocity for a report', () => {
+    const track = cruise(10, 50, 70, 240, [0, 20, 40]);
+    track[1] = { ...track[1], speed: 0, heading: 0 };
+    track[2] = { ...track[2], speed: 1_200 };
+    const fleet = new Fleet([flight('a', track), flight('b', track.slice(1))]);
+    for (const time of [0, 20, 40, 60]) {
+      expect(fleet.sample('a', time, OPTIONS)!.speedMs).toBeCloseTo(240, 0);
+      expect(Math.abs(headingDelta(70, fleet.sample('a', time, OPTIONS)!.headingDeg))).toBeLessThan(1);
+    }
+    // Without a single believable report, the distance covered has to do.
+    expect(fleet.sample('b', 30, OPTIONS)!.speedMs).toBeCloseTo(240, 0);
+  });
+
+  it('keeps an aircraft still while it is parked between two taxi runs', () => {
+    const taxi = { longitude: 10, latitude: 50, altitude: 0, speed: 9 };
+    const fleet = new Fleet([flight('a', [
+      { ...taxi, timestamp: 0, heading: 80 }, { ...taxi, timestamp: 1_800, heading: 80 },
+    ], { onGround: true })]);
+    expect([0, 900, 1_800].map((time) => fleet.sample('a', time, OPTIONS)!.speedMs)).toEqual([9, 0, 9]);
+  });
+
   it('crosses the antimeridian without going the long way round', () => {
     const fleet = new Fleet([flight('a', cruise(179.9, 10, 90, 250, [0, 60, 120, 180]))]);
     for (let t = 0; t <= 180; t += 10) {
@@ -178,6 +214,46 @@ describe('Fleet, past the last observation', () => {
     expect([...fleet.evaluate(600, OPTIONS).source]).toEqual([PROJECTED, PROJECTED, HIDDEN]);
   });
 
+  it('carries position, speed, heading and bank on without a jump', () => {
+    // Left and right turns, with timestamps a second out, as whole-second reports are.
+    for (const rate of [-0.5, 0.5]) {
+      const track: FlightTrackPoint[] = [];
+      let n = toNormal(20, 45);
+      let heading = 80;
+      for (let t = 0; t <= 31; t++) {
+        if ([0, 24, 31].includes(t)) {
+          const [longitude, latitude] = fromNormal(...n);
+          track.push({ longitude, latitude, altitude: 9_000, timestamp: t === 24 ? 25 : t, speed: 300 + t / 10, heading });
+        }
+        n = advance(n, heading + rate / 2, 300).normal;
+        heading += rate;
+      }
+      const fleet = new Fleet([flight('a', track)]);
+      const [before, after] = [30.99, 31.01].map((time) => fleet.sample('a', time, OPTIONS)!);
+      expect([before.source, after.source]).toEqual([RECORDED, PROJECTED]);
+      expect(distanceM([before.longitude, before.latitude], [after.longitude, after.latitude])).toBeLessThan(10);
+      expect(after.speedMs).toBeCloseTo(before.speedMs, 1);
+      expect(headingDelta(before.headingDeg, after.headingDeg)).toBeCloseTo(0, 1);
+      expect(after.bankDeg).toBeCloseTo(before.bankDeg, 0);
+      for (const time of [26, 28, 30, 32, 34]) expect(Math.sign(fleet.sample('a', time, OPTIONS)!.bankDeg)).toBe(Math.sign(rate));
+    }
+  });
+
+  it.each([
+    ['on the runway', 0, 73], ['on short final', 145, 70], ['level on the approach', 760, 90],
+  ])('does not send an aircraft %s on across the country', (_, altitude, speed) => {
+    const fleet = new Fleet([flight('a', cruise(51.6, 25.3, 158, speed, [0], altitude))]);
+    expect(fleet.canProject).toBe(false);
+    expect(fleet.sample('a', SILENCE_LIMIT_S, OPTIONS)!.source).toBe(RECORDED);
+    expect(fleet.sample('a', SILENCE_LIMIT_S + 1, OPTIONS)).toBeNull();
+  });
+
+  it('projects low aircraft that are climbing, or too slow to be on an airliner approach', () => {
+    const climbing = cruise(0, 50, 90, 80, [0, 15]).map((point, i) => ({ ...point, altitude: 150 + i * 120 }));
+    const fleet = new Fleet([flight('up', climbing), flight('light', cruise(0, 50, 90, 45, [0, 15], 760))]);
+    expect([...fleet.evaluate(600, OPTIONS).source]).toEqual([PROJECTED, PROJECTED]);
+  });
+
   it('levels a climb off below the ceiling and ends a descent near the ground', () => {
     const climbing = cruise(0, 0, 90, 200, [0, 15, 30]).map((p, i) => ({ ...p, altitude: 9_000 + i * 150 }));
     const descending = climbing.map((p, i) => ({ ...p, altitude: 3_000 - i * 120 }));
@@ -206,7 +282,16 @@ describe('timeWindow', () => {
   });
   it('stops at the recording when projection is off or the next hour was recorded', () => {
     expect(timeWindow(fleet, false)!.end).toBe(130_000);
-    expect(timeWindow(fleet, true, true)!.end).toBe(130_000);
+    expect(timeWindow(fleet, true, 1)!.end).toBe(130_000);
     expect(timeWindow(new Fleet([]), true)).toBeNull();
+  });
+  it('keeps to its own hour when the next one was recorded, though some observations reach past it', () => {
+    const hour = 3_600;
+    const reaching = new Fleet([flight('a', cruise(0, 0, 90, 250, [23 * hour - 50, 23.5 * hour, 24 * hour + 40]))]);
+    const [start, end] = [23 * hour * 1_000, 24 * hour * 1_000];
+    expect(timeWindow(reaching, true, 24)).toEqual({ start, recordedEnd: end, end });
+    const day = 1_791_763_200;
+    const exact = new Fleet([flight('a', cruise(0, 0, 90, 250, [day + 7 * hour, day + 8 * hour]))]);
+    expect(timeWindow(exact, true, 8)).toEqual({ start: (day + 7 * hour) * 1_000, recordedEnd: (day + 8 * hour) * 1_000, end: (day + 8 * hour) * 1_000 });
   });
 });

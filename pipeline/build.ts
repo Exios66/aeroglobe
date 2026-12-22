@@ -7,7 +7,7 @@ import { mergeCatalog } from './catalog';
 import { normalizeTrace } from './normalize';
 import { buildAirlines, buildAirports } from './ref';
 import { segmentFlights, type SegmentedTrack } from './segment';
-import { simplifyTrack, startsHour } from './simplify';
+import { markHours, onTheHour, simplifyTrack } from './simplify';
 import type { TraceSource } from './sources/types';
 import { buildTimezones } from './timezones';
 import { DEFAULT_SIMPLIFY, type Catalog, type CatalogDay, type FlightRecord, type SimplifyOptions } from './types';
@@ -27,9 +27,10 @@ export interface BuildOptions {
   /** Overrides the default track simplification, for sources with few observations per aircraft. */
   simplify?: SimplifyOptions;
   /**
-   * For sources without coverage gaps. Every track keeps a sample at each hour boundary, so an hour file
-   * covers just its own hour and all of its aircraft are present to the end of it. Otherwise an hour
-   * reaches out to each aircraft's nearest sample beyond it, which can be hours away.
+   * For sources without coverage gaps. Every track gets a sample at the exact start of each hour, shared by
+   * the files on both sides, so an hour file covers just its own hour and the next one takes over with every
+   * aircraft in the same place. Otherwise an hour reaches out to each aircraft's nearest sample beyond it,
+   * which can be hours away.
    */
   selfContainedHours?: boolean;
   refInputsDir: string;
@@ -89,7 +90,9 @@ export async function buildDay(o: BuildOptions): Promise<Catalog> {
   for await (const trace of o.source.traces(o.date)) {
     const track = normalizeTrace(trace);
     if (!track) continue;
-    track.points = simplifyTrack(track.points, simplify, o.selfContainedHours ? startsHour : undefined);
+    track.points = o.selfContainedHours
+      ? simplifyTrack(markHours(track.points), simplify, onTheHour)
+      : simplifyTrack(track.points, simplify);
     segmented.push(segmentFlights(track, o.date, index, airlineIcaos));
   }
 

@@ -68,10 +68,12 @@ describe('FilterPanel', () => {
     act(() => useFilterStore.getState().setFilter({ airlines: ['DAL'], searchQuery: 'DAL' }));
     await user.click(screen.getByRole('button', { name: 'Remove filter: Delta Air Lines' }));
     expect(useFilterStore.getState().airlines).toEqual([]);
+    expect(screen.getByRole('heading', { name: 'Filters' })).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Remove filter: Above 20,000 ft' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear all' }));
     expect(screen.getByText('All 2 aircraft shown')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove filter/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Filters' })).toHaveFocus();
   });
 
   it('never lets the altitude thumbs cross', () => {

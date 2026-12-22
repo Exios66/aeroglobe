@@ -4,13 +4,13 @@ import {
 import { HIDDEN, PROJECTED, type Fleet } from '../sim/fleet';
 import { toNormal } from '../sim/geodesy';
 import { PROJECTION_HORIZON_S } from '../sim/timeWindow';
-import type { AltitudePalette } from '../theme/altitude';
+import { fleetRgb, type AltitudePalette } from '../theme/altitude';
 import type { Theme } from '../hooks/useTheme';
 import type { Flight } from '../types/flight';
 import { greatCirclePoints, metersToFeet } from '../utils/geo';
 import { pointAt } from './cameraPath';
-import { fleetRgb } from './fleet/primitive';
 import { claimAirports, createLines, createWall, GLOBE_INK, ringImage, textImage, whenFontReady } from './globeLines';
+import { textBoardOf, type PinnedText } from './textBoard';
 
 export interface SelectionOptions {
   palette: AltitudePalette;
@@ -38,6 +38,10 @@ const MAX_PATH_POINTS = 1200;
 const FINE_STEP_S = 6;
 const PROJECTED_STEP_S = 30;
 const TICK_S = 15 * 60;
+/** Time marks fade out between these distances. */
+const TICK_FADE_M = [2_600_000, 4_500_000] as const;
+/** Soft edge around the lettering of an image made by `textImage`. */
+const TEXT_HALO_PX = 3;
 /** From lower than this the time ticks line up along the horizon, one behind another. */
 const TICKS_FROM_HEIGHT_M = 60_000;
 
@@ -89,7 +93,12 @@ const positionOf = (point: PathPoint, height = point.altitudeM) => pointAt(toNor
 export function createSelectionLayer(viewer: Viewer): SelectionLayer {
   const { primitives } = viewer.scene;
   const drawn: object[] = [];
+  const board = textBoardOf(viewer);
+  /** Parts that show only from high enough up, and the text among them. */
   let ticks: { show: boolean }[] = [];
+  let tickTexts: PinnedText[] = [];
+  let routeCodes: PinnedText[] = [];
+  let ticksShown = true;
   let shownKey: unknown[] = [];
   let last: Parameters<SelectionLayer['show']> | null = null;
   let textReady = false;
@@ -98,7 +107,13 @@ export function createSelectionLayer(viewer: Viewer): SelectionLayer {
   const clear = () => {
     for (const part of drawn.splice(0)) primitives.remove(part);
     ticks = [];
+    board.pinned = [];
     claimAirports(viewer, new Set());
+  };
+
+  const pin = () => {
+    for (const part of ticks) part.show = ticksShown;
+    board.pinned = ticksShown ? [...routeCodes, ...tickTexts] : routeCodes;
   };
 
   /** The same colour the aircraft itself has at that height. */
@@ -110,17 +125,27 @@ export function createSelectionLayer(viewer: Viewer): SelectionLayer {
   const build = (flight: Flight, fleet: Fleet, { palette, theme, project }: SelectionOptions) => {
     const parts: (object | null)[] = [];
     const timed: { show: boolean }[] = [];
+    const codes: PinnedText[] = [];
+    const timeTexts: PinnedText[] = [];
     const altitudeColor = altitudeColorIn(palette, theme);
     const ink = GLOBE_INK[theme];
     const line = Color.fromCssColorString(ink.line);
 
-    const label = (labels: BillboardCollection, position: Cartesian3, content: string, strong: boolean, offsetY: number) => labels.add({
-      position,
-      image: textImage(content, { font: strong ? TEXT_STRONG : TEXT, color: ink.text, halo: ink.halo }),
-      scale: 0.5,
-      verticalOrigin: VerticalOrigin.BOTTOM,
-      pixelOffset: new Cartesian2(0, offsetY),
-    });
+    const label = (
+      labels: BillboardCollection, position: Cartesian3, content: string, strong: boolean, offsetY: number, reachM = Infinity,
+    ): PinnedText => {
+      const image = textImage(content, { font: strong ? TEXT_STRONG : TEXT, color: ink.text, halo: ink.halo });
+      const billboard = labels.add({
+        position, image, scale: 0.5, verticalOrigin: VerticalOrigin.BOTTOM, pixelOffset: new Cartesian2(0, offsetY),
+      });
+      return {
+        billboard,
+        width: image.width / 2 - TEXT_HALO_PX * 2,
+        height: image.height / 2 - TEXT_HALO_PX * 2,
+        gap: TEXT_HALO_PX - offsetY,
+        reachM,
+      };
+    };
 
     const origin = flight.detail?.originCoordinates;
     const destination = flight.detail?.destinationCoordinates;
@@ -132,7 +157,7 @@ export function createSelectionLayer(viewer: Viewer): SelectionLayer {
       for (const [place, code] of [[origin, flight.detail?.originIata], [destination, flight.detail?.destinationIata]] as const) {
         const position = pointAt(toNormal(...place), 0);
         rings.add({ position, image, scale: 0.5 });
-        if (code && textReady) label(rings, position, code, true, -9);
+        if (code && textReady) codes.push(label(rings, position, code, true, -9));
       }
       parts.push(rings);
     }
@@ -182,14 +207,15 @@ export function createSelectionLayer(viewer: Viewer): SelectionLayer {
           outlineWidth: 1.5,
         });
         if (textReady) {
-          label(times, position, `+${Math.round((point.time - start) / 60)} min`, false, -5)
-            .translucencyByDistance = new NearFarScalar(2_600_000, 1, 4_500_000, 0);
+          const text = label(times, position, `+${Math.round((point.time - start) / 60)} min`, false, -5, TICK_FADE_M[1]);
+          text.billboard.translucencyByDistance = new NearFarScalar(TICK_FADE_M[0], 1, TICK_FADE_M[1], 0);
+          timeTexts.push(text);
         }
       }
       parts.push(dots, times);
       timed.push(dots, times);
     }
-    return { parts: parts.filter((part): part is object => part !== null), timed };
+    return { parts: parts.filter((part): part is object => part !== null), timed, codes, timeTexts };
   };
 
   const show: SelectionLayer['show'] = (flight, fleet, options) => {
@@ -203,13 +229,16 @@ export function createSelectionLayer(viewer: Viewer): SelectionLayer {
       : [];
     if (key.length === shownKey.length && key.every((value, i) => value === shownKey[i])) return;
     shownKey = key;
-    const next = flight && fleet ? build(flight, fleet, options) : { parts: [], timed: [] };
+    const next = flight && fleet ? build(flight, fleet, options) : { parts: [], timed: [], codes: [], timeTexts: [] };
     clear();
     for (const part of next.parts) {
       primitives.add(part);
       drawn.push(part);
     }
     ticks = next.timed;
+    tickTexts = next.timeTexts;
+    routeCodes = next.codes;
+    pin();
     if (detail?.originCoordinates && detail.destinationCoordinates) {
       claimAirports(viewer, new Set([detail.originIata, detail.destinationIata]));
     }
@@ -219,7 +248,9 @@ export function createSelectionLayer(viewer: Viewer): SelectionLayer {
   const removeListener = viewer.scene.preRender.addEventListener(() => {
     if (!ticks.length) return;
     const show = viewer.camera.positionCartographic.height > TICKS_FROM_HEIGHT_M;
-    for (const part of ticks) part.show = show;
+    if (show === ticksShown) return;
+    ticksShown = show;
+    pin();
   });
 
   whenFontReady([TEXT, TEXT_STRONG], () => {

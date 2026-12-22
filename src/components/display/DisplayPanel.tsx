@@ -67,7 +67,8 @@ export function DisplayPanel() {
   const tzOverlayOpen = useUiStore((state) => state.tzOverlayOpen);
   const setTzOverlayOpen = useUiStore((state) => state.setTzOverlayOpen);
   const reducedMotion = useReducedMotion();
-  const daytime = useTheme() === 'day';
+  const theme = useTheme();
+  const daytime = theme === 'day';
   const top = altitudeQuantity(12_192, settings.units);
   const unchanged = !tzOverlayOpen
     && (Object.keys(DEFAULT_SETTINGS) as (keyof DisplaySettings)[]).every((key) => settings[key] === DEFAULT_SETTINGS[key]);
@@ -143,7 +144,7 @@ export function DisplayPanel() {
                 onChoose={() => setSettings({ altitudePalette: value })}
                 className="p-2.5"
               >
-                <span aria-hidden="true" className="mb-2 block h-3 rounded-full" style={{ background: altitudeGradient(value) }} />
+                <span aria-hidden="true" className="mb-2 block h-3 rounded-full" style={{ background: altitudeGradient(value, theme) }} />
               </PictureChoice>
             ))}
           </div>

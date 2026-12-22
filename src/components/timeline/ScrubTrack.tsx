@@ -13,6 +13,8 @@ interface ScrubTrackProps {
   time: number;
   /** What the solid part of the track holds: "recorded", or "simulated" for generated data. */
   observedAs: string;
+  /** Whether `time` lies past the last observation. */
+  projected: boolean;
   clock: ClockSetting;
   /** Glide between clock reports instead of stepping. */
   smooth: boolean;
@@ -30,6 +32,10 @@ interface ScrubTrackProps {
 /** Pixel sizes of the drawing: its height, where the line runs, and the room for bars or words above it. */
 const FULL = { height: 52, line: 38, above: 26, spread: 9 };
 const COMPACT = { height: 30, line: 20, above: 11, spread: 6 };
+
+/** Room for the word before the projection, and for the projection's own words with their warning. */
+const NAME_PX = 120;
+const WARNING_PX = 200;
 
 /** Observed width of an element, with a sensible value before the first measurement. */
 function useWidth<T extends HTMLElement>() {
@@ -50,14 +56,13 @@ function useWidth<T extends HTMLElement>() {
  * the projection ages, because an aircraft's true position becomes less certain.
  */
 export function ScrubTrack({
-  scale, range, time, observedAs, clock, smooth, hours, loadedHour, compact = false, onHour, onSeek, onHold, onRelease,
+  scale, range, time, observedAs, projected, clock, smooth, hours, loadedHour, compact = false, onHour, onSeek, onHold, onRelease,
 }: ScrubTrackProps) {
   const id = useId();
   const { height, line, above, spread: widening } = compact ? COMPACT : FULL;
   const [ref, width] = useWidth<HTMLDivElement>();
   const held = useRef(false);
   const x = (value: number) => (scale ? ((value - scale.start) / (scale.end - scale.start)) * width : 0);
-  const projected = range !== null && time > range.recordedEnd;
   const showsProjection = range !== null && range.end > range.recordedEnd;
   const isDay = scale !== null && scale.day !== null;
   const tallest = Math.max(...hours, 1);
@@ -89,6 +94,8 @@ export function ScrubTrack({
   const from = range ? x(range.recordedEnd) : 0;
   const to = range ? x(range.end) : 0;
   const now = Math.min(to, Math.max(from, x(time)));
+  const roomForWarning = width - Math.max(from, NAME_PX) >= WARNING_PX;
+  const wordGap = roomForWarning ? 20 : 8;
   const spread = (at: number) => 3 + (to > from ? ((at - from) / (to - from)) * widening : 0);
   const wedge = (a: number, b: number) => `M${a} ${line - spread(a)}L${b} ${line - spread(b)}V${line + spread(b)}L${a} ${line + spread(a)}Z`;
 
@@ -125,15 +132,20 @@ export function ScrubTrack({
       )}
 
       {!isDay && !compact && range && (
-        <div aria-hidden="true" className="absolute inset-x-0 top-1 flex gap-5 whitespace-nowrap text-xs">
-          <span className="text-recorded" style={{ minWidth: showsProjection ? Math.max(0, x(range.recordedEnd) - 20) : undefined }}>
-            {observedAs === 'simulated' ? 'Simulated' : 'Recorded'}
+        <div aria-hidden="true" className="absolute inset-x-0 top-1 flex whitespace-nowrap text-xs" style={{ gap: wordGap }}>
+          <span
+            className="shrink-0 text-recorded"
+            style={{ minWidth: showsProjection ? Math.max(0, from - wordGap) : undefined }}
+          >
+            {observedAs.charAt(0).toUpperCase() + observedAs.slice(1)}
           </span>
-          {showsProjection && <span className="text-projected">Projected, less certain with time</span>}
+          {showsProjection && (
+            <span className="text-projected">{roomForWarning ? 'Projected, less certain with time' : 'Projected'}</span>
+          )}
         </div>
       )}
 
-      <svg aria-hidden="true" width={width} height={height} className="absolute left-0 top-0 overflow-visible">
+      <svg aria-hidden="true" width={width} height={height} className="pointer-events-none absolute left-0 top-0 overflow-visible">
         <defs>
           <pattern id={`${id}hatch`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-55)">
             <rect width="7" height="2.4" className="fill-projected" />

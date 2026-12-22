@@ -112,6 +112,19 @@ describe('buildHour', () => {
     expect(decodeSamples(h1.a[0].p, h1.t0).map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3610]);
   });
 
+  it('gives a self-contained hour its two boundary samples and counts only what flies in it', () => {
+    const across = (id: string, ground: boolean) => {
+      const input = noisy(id, ground, 1);
+      input.track.points = input.track.points.slice(0, 5).map((p, i) => ({ ...p, t: DAY0 + 3600 + (i - 1) * 1800 }));
+      input.flightOf = input.flightOf.slice(0, 5);
+      return input;
+    };
+    const hour = buildHour([across('flying', false), across('parked', true)], DAY0, 1, { ...opts, selfContained: true });
+    const chunk = JSON.parse(hour.json) as HourChunk;
+    expect(chunk.a.map((entry) => decodeSamples(entry.p, chunk.t0).map((p) => p.t - chunk.t0))).toEqual([[0, 1800, 3600], [0, 1800, 3600]]);
+    expect(hour.aircraft).toBe(1);
+  });
+
   it('hourboundary: overlap samples on both sides', () => {
     const s = seg('hourboundary');
     const h6 = buildHour([s], DAY0, 6, opts);

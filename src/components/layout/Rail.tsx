@@ -20,8 +20,8 @@ const SHARE_LABEL: Record<ShareResult | 'idle', string> = {
   idle: 'Share', copied: 'Copied', shared: 'Shared', cancelled: 'Share', failed: 'Not copied',
 };
 
-const ITEM = 'relative flex w-full flex-col items-center justify-center gap-1 py-2.5 text-[0.6875rem] leading-none transition '
-  + 'focus-visible:-outline-offset-2 max-md:h-rail max-md:py-0';
+const ITEM = 'rail-item relative flex w-full shrink-0 flex-col items-center justify-center gap-1 py-2.5 text-[0.6875rem] leading-none transition '
+  + 'focus-visible:-outline-offset-2 max-md:h-rail max-md:shrink max-md:py-0';
 
 function RailItem({ icon, label, active }: { icon: IconName; label: string; active?: boolean }) {
   return (
@@ -68,6 +68,7 @@ export function Rail() {
   const toggleDrawer = useUiStore((state) => state.toggleDrawer);
   const touring = useUiStore((state) => state.tourStep !== null);
   const setTourStep = useUiStore((state) => state.setTourStep);
+  const globeFailed = useUiStore((state) => state.globeFailed);
   const filterCount = useFilterStore(activeFilterCount);
   const isMobile = useIsMobile();
 
@@ -75,11 +76,11 @@ export function Rail() {
     <nav
       aria-label="Main"
       className={cn(
-        'surface absolute bottom-0 left-0 top-0 z-40 flex w-rail flex-col border-r border-line/15',
+        'surface scroll-area absolute bottom-0 left-0 top-0 z-40 flex w-rail flex-col border-r border-line/15',
         'max-md:right-0 max-md:top-auto max-md:w-auto max-md:flex-row max-md:border-r-0 max-md:border-t max-md:pb-[env(safe-area-inset-bottom)]',
       )}
     >
-      {!isMobile && <Mark className="mx-auto my-4 shrink-0 text-ink" />}
+      {!isMobile && <Mark className="rail-mark mx-auto my-4 shrink-0 text-ink" />}
       {DRAWERS.map(({ id, label }) => {
         const open = drawer === id;
         const count = id === 'filters' ? filterCount : 0;
@@ -110,8 +111,10 @@ export function Rail() {
         type="button"
         data-tour-trigger
         aria-pressed={touring}
+        disabled={globeFailed}
+        title={globeFailed ? 'The tour needs the globe' : undefined}
         onClick={() => setTourStep(touring ? null : 0)}
-        className={cn(ITEM, touring ? 'bg-raised/70 text-ink' : 'text-muted hover:bg-raised/60 hover:text-ink')}
+        className={cn(ITEM, 'disabled:cursor-not-allowed disabled:opacity-40', touring ? 'bg-raised/70 text-ink' : 'text-muted hover:bg-raised/60 hover:text-ink')}
       >
         <RailItem icon="tour" label="Tour" active={touring} />
       </button>

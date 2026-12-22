@@ -2,7 +2,8 @@ import type { Viewer } from 'cesium';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GlobeViewer } from '../../globe/GlobeViewer';
 import { useGlobe } from '../../hooks/useGlobe';
-import { useIsMobile } from '../../hooks/useMediaQuery';
+import { useGlobeKeys } from '../../hooks/useGlobeKeys';
+import { useIsMobile, useOnePanel } from '../../hooks/useMediaQuery';
 import { useRestoreSharedView } from '../../hooks/useShareLink';
 import { useShortcuts } from '../../hooks/useShortcuts';
 import { useApplyTheme } from '../../hooks/useTheme';
@@ -19,7 +20,8 @@ import { TimeScrubber } from '../timeline/TimeScrubber';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { dismissBoot, dismissBootWhenDrawn } from './boot';
 import { Credits } from './Credits';
-import { FeedProvider } from './feed';
+import { sourceKind, type SourceKind } from './describePicture';
+import { FeedProvider, useFeed } from './feed';
 import { Rail } from './Rail';
 import './shell.css';
 import { TopBar } from './TopBar';
@@ -30,11 +32,26 @@ const DRAG_PX = 6;
 /** React remounts the globe once in development; a viewer that stays away this long has failed. */
 const NO_GLOBE_MS = 500;
 
+const GLOBE_NAME: Record<SourceKind, string> = {
+  live: 'Globe of live aircraft',
+  recording: 'Globe of recorded aircraft',
+  simulated: 'Globe of simulated aircraft',
+  unknown: 'Globe of aircraft',
+};
+
+/** The opening title makes way once the visitor moves the globe. */
+const explore = () => {
+  if (useUiStore.getState().introOpen) useUiStore.getState().setIntroOpen(false);
+};
+
 /** The globe itself, kept apart so its many subscriptions never re-render the interface. */
 function GlobeStage() {
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const failure = useRef(0);
   const press = useRef<{ x: number; y: number } | null>(null);
+  const { source, stale } = useFeed();
+  const recordedEnd = useUiStore((state) => state.timeWindow?.recordedEnd ?? null);
+  const onKeyDown = useGlobeKeys(explore);
   useGlobe(viewer);
 
   const onReady = useCallback((next: Viewer | null) => {
@@ -42,19 +59,15 @@ function GlobeStage() {
     if (!next) {
       failure.current = window.setTimeout(() => {
         dismissBoot();
-        // The title would cover the message that explains the missing globe.
-        useUiStore.getState().setIntroOpen(false);
+        useUiStore.getState().setGlobeFailed();
       }, NO_GLOBE_MS);
     }
     setViewer(next);
   }, []);
   useEffect(() => (viewer ? dismissBootWhenDrawn(viewer) : undefined), [viewer]);
 
-  const explore = () => {
-    if (useUiStore.getState().introOpen) useUiStore.getState().setIntroOpen(false);
-  };
   return (
-    <div
+    <main
       className="globe-area"
       onPointerDown={(event) => { press.current = { x: event.clientX, y: event.clientY }; }}
       onPointerMove={(event) => {
@@ -70,9 +83,13 @@ function GlobeStage() {
           </p>
         )}
       >
-        <GlobeViewer onReady={onReady} />
+        <GlobeViewer
+          label={`${GLOBE_NAME[sourceKind(source, stale, recordedEnd)]}. Arrow keys turn it, plus and minus zoom.`}
+          onKeyDown={onKeyDown}
+          onReady={onReady}
+        />
       </ErrorBoundary>
-    </div>
+    </main>
   );
 }
 
@@ -80,18 +97,26 @@ function GlobeStage() {
 function Frame() {
   const drawer = useUiStore((state) => state.drawer);
   const touring = useUiStore((state) => state.tourStep !== null);
-  const cardOpen = useFlightStore((state) => state.selectedFlightId !== null);
+  const selected = useFlightStore((state) => state.selectedFlightId !== null && state.flights.has(state.selectedFlightId));
   const introOpen = useUiStore((state) => state.introOpen);
   const isMobile = useIsMobile();
+  const onePanel = useOnePanel();
+  const cardOpen = selected && !(onePanel && (drawer || touring));
   useApplyTheme();
   useShortcuts();
   useRestoreSharedView();
 
+  // Where only one panel fits, choosing an aircraft swaps the drawer for its card.
+  useEffect(() => (onePanel ? useFlightStore.subscribe(({ selectedFlightId }, before) => {
+    if (selectedFlightId && selectedFlightId !== before.selectedFlightId) useUiStore.getState().setDrawer(null);
+  }) : undefined), [onePanel]);
+
   return (
     <div
-      className="shell relative h-dvh w-full overflow-hidden bg-space text-ink"
+      className="shell relative h-dvh w-full overflow-clip bg-space text-ink"
       data-drawer={drawer ?? undefined}
       data-card={cardOpen || undefined}
+      data-intro={introOpen || undefined}
       data-tour={touring || undefined}
     >
       <Rail />
@@ -100,14 +125,13 @@ function Frame() {
       <Intro />
       <Tour />
       <Credits />
-      {!(isMobile && (introOpen || touring)) && <ViewControls />}
+      {!(isMobile && (introOpen || touring || drawer || cardOpen)) && <ViewControls />}
       <TzHoverChip />
       <FlightList />
       <FilterPanel />
       <DisplayPanel />
       <LogbookPanel />
-      {/* A phone has room for the tour's caption or the flight's sheet above the aircraft, not both. */}
-      {!(isMobile && touring) && <FlightCard />}
+      {!(onePanel && touring) && <FlightCard />}
       <TimeScrubber />
     </div>
   );

@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildDay } from '../../pipeline/build';
 import { mulberry32 } from '../../pipeline/random';
 import { simulateLeg, type Airport } from '../../pipeline/simulation/flight';
@@ -10,7 +10,10 @@ import { FLEET, HUBS } from '../../pipeline/simulation/world';
 import { SIMULATED_DATE, simulatedSource, simulateDay, type SimulatedLeg } from '../../pipeline/sources/simulated';
 import type { Catalog, FlightRecord } from '../../pipeline/types';
 import { decodeSamples, type HourChunk } from '../../shared/trackCodec';
+import { clearStaticDataCache, fetchChunkStates } from '../../src/services/staticData';
+import { Fleet, HIDDEN, PROJECTED, RECORDED } from '../../src/sim/fleet';
 import { distanceM, headingDelta } from '../../src/sim/geodesy';
+import { PROJECTION_HORIZON_S, timeWindow } from '../../src/sim/timeWindow';
 
 const KNOT = 0.514444;
 const day: SimulatedLeg[][] = [];
@@ -190,18 +193,34 @@ describe('the simulated day in the pipeline', () => {
     expect(bytes).toBeLessThan(6_000_000);
   });
 
-  it('keeps each hour to itself, with every aircraft aloft at its end still observed', async () => {
-    const hour = async (h: number) => {
-      const chunk = JSON.parse(await readFile(join(dir, catalog.days[0].hours[h].file), 'utf8')) as HourChunk;
-      return { t0: chunk.t0, tracks: new Map(chunk.a.filter((entry) => entry.f).map((entry) => [entry.f, decodeSamples(entry.p, chunk.t0)])) };
-    };
-    const [now, next] = [await hour(14), await hour(15)];
-    for (const [flight, points] of now.tracks) {
-      expect(points[0].t).toBeGreaterThanOrEqual(now.t0 - 61);
-      const last = points[points.length - 1].t;
-      expect(last).toBeLessThanOrEqual(next.t0 + 61);
-      const resumes = next.tracks.get(flight)?.[0].t;
-      if (resumes !== undefined) expect(resumes).toBeLessThanOrEqual(last);
+  it('hands over from hour to hour with every aircraft in place and none projected', async () => {
+    vi.stubGlobal('fetch', async (file: string) => ({ ok: true, json: async () => JSON.parse(await readFile(file, 'utf8')) }));
+    const options = { project: true, horizonS: PROJECTION_HORIZON_S, tailS: 0 };
+    const dayStart = Date.parse(`${SIMULATED_DATE}T00:00:00Z`) / 1000;
+    let before: Fleet | null = null;
+    for (const { h, file } of catalog.days[0].hours) {
+      const fleet: Fleet = new Fleet(await fetchChunkStates(`${dir}/`, file));
+      const start = dayStart + h * 3600;
+      const range = { start: start * 1000, recordedEnd: (start + 3600) * 1000, end: (start + 3600) * 1000 };
+      if (h < 23) expect(timeWindow(fleet, true, h + 1)).toEqual(range);
+      for (let t = start; t <= start + 3600; t += 60) expect(fleet.evaluate(t, options).source).not.toContain(PROJECTED);
+
+      const at = fleet.evaluate(start, options);
+      const from = before?.evaluate(start, options);
+      if (before && from) {
+        for (const [j, { icao24 }] of before.flights.entries()) {
+          const i = fleet.slotOf(icao24);
+          // An aircraft that has parked for the day is not in the next file.
+          if (from.source[j] === HIDDEN || (i < 0 && from.onGround[j])) continue;
+          expect(at.source[i]).toBe(RECORDED);
+          const apart = Math.hypot(...[0, 1, 2].map((axis) => at.position[i * 3 + axis] - from.position[j * 3 + axis]));
+          expect(apart).toBeLessThan(1);
+          expect(Math.abs(headingDelta(at.headingDeg[i], from.headingDeg[j]))).toBeLessThan(0.1);
+        }
+      }
+      before = fleet;
     }
-  });
+    clearStaticDataCache();
+    vi.unstubAllGlobals();
+  }, 60_000);
 });

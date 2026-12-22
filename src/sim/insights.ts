@@ -1,8 +1,8 @@
 import type { AirportRow } from '../services/staticData';
 import type { Flight } from '../types/flight';
 import { flightAtTime } from '../utils/playback';
+import { SILENCE_LIMIT_S } from './fleet';
 import { DEG, distanceM, fromNormal, toNormal } from './geodesy';
-import { flightPhase, type FlightPhase } from './phase';
 import { daylightAt, subsolarPoint, type Daylight } from './solar';
 import type { TimeWindow } from './timeWindow';
 
@@ -13,9 +13,6 @@ const MAX_PLAUSIBLE_MS = 340;
 const MIN_SPEED_AT_HEIGHT_MS = 100;
 /** Fast readings are only believed at jet cruising levels. */
 const MIN_HEIGHT_AT_SPEED_M = 7_000;
-
-/** An aircraft last heard from longer ago than this is not counted as being in the sky. */
-const SEEN_WITHIN_S = 180;
 
 /** Shannon and Gander oceanic airspace, roughly: where the North Atlantic tracks run. */
 export const NORTH_ATLANTIC = { west: -52, east: -14, south: 42, north: 65 };
@@ -42,7 +39,6 @@ export interface SkyInsights {
   total: number;
   airborne: number;
   light: Record<Daylight, number>;
-  phases: Record<FlightPhase, number>;
   highest: Flight | null;
   fastest: Flight | null;
   busiest: BusiestArea | null;
@@ -54,7 +50,7 @@ export function openingTime(range: TimeWindow): number {
   return range.end > range.recordedEnd ? range.recordedEnd : range.start;
 }
 
-/** Aircraft in the air at a time, placed where they were then. Recent silence is tolerated. */
+/** Aircraft in the air at a time, placed where they were then. Those silent too long to be on the globe are left out. */
 export function airborneAt(flights: Iterable<Flight>, timeMs: number): Flight[] {
   const seconds = timeMs / 1000;
   const time = new Date(timeMs);
@@ -62,10 +58,11 @@ export function airborneAt(flights: Iterable<Flight>, timeMs: number): Flight[] 
   for (const flight of flights) {
     const first = flight.track?.[0]?.timestamp ?? flight.lastContact;
     const last = flight.track?.[flight.track.length - 1]?.timestamp ?? flight.lastContact;
-    if (first - seconds > SEEN_WITHIN_S || seconds - last > SEEN_WITHIN_S) continue;
+    if (first - seconds > SILENCE_LIMIT_S || seconds - last > SILENCE_LIMIT_S) continue;
     const then = flightAtTime(flight, time);
-    // A track through a landing knows when it was down; a lone observation has only its flag.
-    if ((flight.track?.length ?? 0) > 1 ? (then.baroAltitude ?? 0) > 0 : !flight.onGround) airborne.push(then);
+    // The flag describes the last observation; before that, the altitude tells when it was down.
+    const flying = seconds < last && (flight.track?.length ?? 0) > 1 ? (then.baroAltitude ?? 0) > 0 : !flight.onGround;
+    if (flying) airborne.push(then);
   }
   return airborne;
 }
@@ -76,12 +73,6 @@ export function lightSplit(airborne: Flight[], timeMs: number): Record<Daylight,
     split[daylightAt(flight.longitude, flight.latitude, flight.baroAltitude ?? 0, timeMs)] += 1;
   }
   return split;
-}
-
-export function phaseCounts(flights: Iterable<Flight>): Record<FlightPhase, number> {
-  const counts: Record<FlightPhase, number> = { ground: 0, climb: 0, cruise: 0, descent: 0 };
-  for (const flight of flights) counts[flightPhase(flight)] += 1;
-  return counts;
 }
 
 function plausible(flight: Flight): boolean {
@@ -213,7 +204,6 @@ export function skyInsights(flights: Iterable<Flight>, timeMs: number, airports:
     total: all.length,
     airborne: airborne.length,
     light: lightSplit(airborne, timeMs),
-    phases: phaseCounts(all),
     highest: highestFlight(airborne),
     fastest: fastestFlight(airborne),
     busiest: busiestArea(airborne, airports),

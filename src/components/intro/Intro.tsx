@@ -88,6 +88,12 @@ export function Intro() {
     return () => window.clearTimeout(timer);
   }, [open]);
 
+  const explore = () => {
+    setIntroOpen(false);
+    // This button is about to go, and the globe is what there is to explore: its keys work from here.
+    document.querySelector<HTMLElement>('[role="application"]')?.focus({ preventScroll: true });
+  };
+
   if (!mounted || !insights) return null;
   const { headline, support } = introCopy(
     insights,
@@ -100,15 +106,15 @@ export function Intro() {
   return (
     <section
       aria-label="Introduction"
-      className={cn('intro over-globe pointer-events-none absolute z-10 px-6 pb-14 pt-24 transition-opacity duration-200 max-md:px-4 max-md:pb-12 max-md:pt-20', !open && 'opacity-0')}
+      className={cn('intro over-globe pointer-events-none absolute z-10 transition-opacity duration-200', !open && 'opacity-0')}
     >
-      <h2 className="intro-headline display figures max-w-[13ch] text-balance text-[clamp(2.125rem,3.9vw,4rem)] leading-[1.02] text-ink">
+      <h2 className="intro-headline display figures text-balance text-ink">
         <span className="intro-rise">{headline}</span>
       </h2>
-      <p className="intro-rise mt-4 max-w-[31rem] text-[0.9375rem] text-ink/80" style={{ animationDelay: '160ms' }}>{support}</p>
-      <div className={cn('intro-rise mt-6 flex flex-wrap gap-2.5', open && 'pointer-events-auto w-fit')} style={{ animationDelay: '260ms' }}>
+      <p className="intro-support intro-rise mt-4 text-[0.9375rem] text-ink/80" style={{ animationDelay: '160ms' }}>{support}</p>
+      <div className={cn('intro-actions intro-rise', open && 'pointer-events-auto w-fit')} style={{ animationDelay: '260ms' }}>
         <Button variant="primary" className="min-h-11 px-5 text-sm" onClick={() => setTourStep(0)}>Take the tour</Button>
-        <Button className="min-h-11 bg-space/40 px-5 text-sm" onClick={() => setIntroOpen(false)}>Explore on your own</Button>
+        <Button className="min-h-11 bg-space/40 px-5 text-sm" onClick={explore}>Explore on your own</Button>
       </div>
     </section>
   );

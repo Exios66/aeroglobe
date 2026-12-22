@@ -27,14 +27,23 @@ in vec4 i_trail;
 in vec4 i_motion;
 in vec4 i_size;
 uniform vec3 u_palette[${PALETTE_SIZE}];
+uniform vec3 u_dayPalette[${PALETTE_SIZE}];
 uniform float u_pixelsPerMetre;
 uniform vec2 u_canvas;
 uniform float u_day;
+uniform float u_nightSide;
 
-vec3 altitudeColor(float fraction) {
+// 1 where aircraft need the day theme's dark colours, 0 where they need the plain ones: in the
+// night theme, and past sunset on a day globe that shows its night side.
+float dayAt(vec3 up) {
+  return u_day * (1.0 - u_nightSide * (1.0 - smoothstep(-0.09, 0.06, dot(up, czm_sunDirectionWC))));
+}
+
+vec3 altitudeColor(float fraction, float day) {
   float at = clamp(fraction, 0.0, 1.0) * float(${PALETTE_SIZE - 1});
   int low = int(floor(at));
-  return mix(u_palette[low], u_palette[min(low + 1, ${PALETTE_SIZE - 1})], fract(at));
+  int high = min(low + 1, ${PALETTE_SIZE - 1});
+  return mix(mix(u_palette[low], u_palette[high], fract(at)), mix(u_dayPalette[low], u_dayPalette[high], fract(at)), day);
 }
 
 vec3 surfaceUp() {
@@ -76,7 +85,7 @@ out vec3 v_model;
 out vec4 v_color;
 flat out float v_material;
 flat out vec3 v_up;
-flat out vec2 v_look;
+flat out vec3 v_look;
 
 void main() {
   bool detailed = float(gl_InstanceID) < u_detailedCount;
@@ -96,8 +105,8 @@ void main() {
   v_model = a_vertex.xyz;
   v_material = a_vertex.w;
   v_up = up;
-  v_look = vec2(close, floor(i_size.w));
-  v_color = vec4(altitudeColor(i_place.w), i_size.z * mix(i_motion.w, 1.0, close * 0.6));
+  v_look = vec3(close, floor(i_size.w), dayAt(up));
+  v_color = vec4(altitudeColor(i_place.w, v_look.z), i_size.z * mix(i_motion.w, 1.0, close * 0.6));
 }
 `;
 
@@ -108,8 +117,7 @@ in vec3 v_model;
 in vec4 v_color;
 flat in float v_material;
 flat in vec3 v_up;
-flat in vec2 v_look;
-uniform float u_day;
+flat in vec3 v_look;
 
 void main() {
   vec3 normal = normalize(v_normal);
@@ -134,7 +142,7 @@ void main() {
   } else if (material == 3) {
     body = vec3(0.07, 0.08, 0.13);
   }
-  vec3 plain = selected ? mix(livery, u_day > 0.5 ? vec3(0.02, 0.03, 0.12) : vec3(1.0), 0.82) : livery;
+  vec3 plain = selected ? mix(livery, mix(vec3(1.0), vec3(0.02, 0.03, 0.12), v_look.z), 0.82) : livery;
   vec3 base = mix(plain, body, close);
 
   // Sunlight reaches cruising aircraft a little after it leaves the ground below them.
@@ -168,16 +176,18 @@ ${INSTANCE}
 out vec2 v_at;
 out vec4 v_color;
 flat out vec3 v_shape;
-flat out float v_backing;
+flat out vec3 v_backing;
+flat out float v_day;
 
 void main() {
   float share = 1.0 - i_size.z;
-  float close = smoothstep(60.0, 110.0, i_size.y);
-  if (share + u_day <= 0.0 || close >= 1.0) {
+  vec3 up = surfaceUp();
+  v_day = dayAt(up);
+  float backing = v_day * (1.0 - smoothstep(24.0, 60.0, i_size.y));
+  if (share + backing <= 0.0) {
     gl_Position = NOWHERE;
     return;
   }
-  vec3 up = surfaceUp();
   vec3 nose = bodyAxes(up)[1];
   vec4 center = czm_projection * vec4(toEye(i_place.xyz), 1.0);
   vec4 ahead = czm_projection * vec4(toEye(i_place.xyz + nose * i_size.x), 1.0);
@@ -188,18 +198,19 @@ void main() {
 
   float room = fract(i_size.w);
   float half_length = i_size.y * mix(0.26, 0.44, min(seen, 1.0));
-  float radius = i_size.y * 0.15 + 0.16 + 0.22 * u_day;
-  float halo = mix(0.45, i_size.y * 0.5, room) * (1.0 - u_day);
-  // By day every aircraft, airframes included, sits on a pale patch that lifts it off dark ground.
-  v_backing = u_day * mix(0.14, 0.34, room) * mix(0.3, 1.0, i_size.z) * i_motion.w * (1.0 - close);
-  halo = max(halo, u_day * (1.2 + i_size.y * 0.22));
-  float reach = radius + halo * 2.0 + 1.0;
-  v_at = vec2(a_vertex.x * (half_length + reach), a_vertex.y * reach);
+  float radius = i_size.y * 0.15 + 0.16 + 0.22 * v_day;
+  float halo = mix(0.45, i_size.y * 0.5, room);
+  // By day small aircraft, airframes included, sit on a pale patch that lifts them off dark ground.
+  // Large ones are clear without it.
+  vec2 patch_size = vec2(i_size.y * 0.55 * max(min(seen, 1.0), 0.4), i_size.y * 0.45) + 1.2;
+  v_backing = vec3(patch_size, backing * mix(0.14, 0.34, room) * mix(0.3, 1.0, i_size.z) * i_motion.w);
+  float reach = radius + halo * 2.0 * (1.0 - v_day) + 1.0;
+  v_at = a_vertex.xy * max(vec2(half_length + reach, reach), patch_size * 1.7 * step(0.001, backing));
   v_shape = vec3(half_length, radius, halo);
 
   // The limb is seen edge-on, where a flat glow would pile up into a bright ring.
   float edge = smoothstep(0.02, 0.32, dot(up, normalize(-i_place.xyz)));
-  v_color = vec4(altitudeColor(i_place.w), share * i_motion.w * mix(0.72, 1.0, room) * mix(0.4, 1.0, edge));
+  v_color = vec4(altitudeColor(i_place.w, v_day), share * i_motion.w * mix(0.72, 1.0, room) * mix(0.4, 1.0, edge));
   gl_Position = center;
   gl_Position.xy += (along * v_at.x + across * v_at.y) * 2.0 / u_canvas * center.w;
 }
@@ -209,8 +220,8 @@ export const POINT_FS = /* glsl */ `
 in vec2 v_at;
 in vec4 v_color;
 flat in vec3 v_shape;
-flat in float v_backing;
-uniform float u_day;
+flat in vec3 v_backing;
+flat in float v_day;
 
 void main() {
   // A drop: round and widest at the nose, drawn to a point behind.
@@ -220,11 +231,13 @@ void main() {
   float core = 1.0 - smoothstep(-0.5 * soft, 0.7 * soft, distance);
   core *= mix(0.22, 1.0, t);
   float falloff = exp(-pow(max(distance, 0.0) / v_shape.z, 2.0) * 2.0);
-  float glow = falloff * 0.15 * (1.0 - core) * (1.0 - u_day);
-  vec3 color = mix(v_color.rgb, vec3(1.0), 0.3 * core * t * (1.0 - u_day));
+  float glow = falloff * 0.15 * (1.0 - core) * (1.0 - v_day);
+  vec3 color = mix(v_color.rgb, vec3(1.0), 0.3 * core * t * (1.0 - v_day));
   // Glow adds light without covering what is under it; the core covers, so crowds never burn white.
   vec4 mark = vec4(czm_gammaCorrect(color) * (core + glow), core + glow * 0.35) * v_color.a;
-  out_FragColor = mark + vec4(falloff * v_backing * (1.0 - mark.a));
+  vec2 from_middle = v_at / v_backing.xy;
+  float backing = exp(-dot(from_middle, from_middle) * 2.0) * v_backing.z;
+  out_FragColor = mark + vec4(backing * (1.0 - mark.a));
 }
 `;
 
@@ -234,6 +247,7 @@ ${INSTANCE}
 out vec4 v_color;
 out vec3 v_along;
 flat out float v_projected;
+flat out float v_day;
 out float v_halfWidth;
 out vec3 v_vapour;
 
@@ -279,7 +293,8 @@ void main() {
   float altitude = i_place.w + climbed * t / ${MAX_ALTITUDE_M};
   float room = fract(i_size.w);
   float strength = mix(0.55, 0.95, room) + 0.05 * emphasis;
-  v_color = vec4(altitudeColor(altitude), strength * shown * i_motion.w);
+  v_day = dayAt(up);
+  v_color = vec4(altitudeColor(altitude, v_day), strength * shown * i_motion.w);
   v_along = vec3(a_vertex.x, t * reach_px, a_vertex.y);
   v_projected = i_trail.w * reach_px;
   v_halfWidth = half_width / metres_per_pixel;
@@ -292,18 +307,18 @@ export const TRAIL_FS = /* glsl */ `
 in vec4 v_color;
 in vec3 v_along;
 flat in float v_projected;
+flat in float v_day;
 in float v_halfWidth;
 in vec3 v_vapour;
-uniform float u_day;
 
 void main() {
-  float fade = pow(1.0 - v_along.x, 1.15);
+  float fade = pow(max(1.0 - v_along.x, 0.0), 1.15);
   float edge = 1.0 - smoothstep(max(0.0, 1.0 - 1.0 / v_halfWidth), 1.0, abs(v_along.z));
   float merged = smoothstep(150.0, 2600.0, v_vapour.y);
   float strand = (abs(v_along.z) - mix(0.625, 0.25, merged) * v_vapour.z) / mix(0.13, 0.36, merged);
   float cloud = exp(-strand * strand) * smoothstep(0.0, 25.0, v_vapour.y) * mix(0.62, 0.42, merged) * (1.0 - smoothstep(0.85, 1.0, abs(v_along.z)));
   edge = mix(edge, cloud, v_vapour.x);
-  vec3 color = mix(v_color.rgb, vec3(1.0), 0.35 * v_vapour.x * (1.0 - u_day));
+  vec3 color = mix(v_color.rgb, vec3(1.0), 0.35 * v_vapour.x * (1.0 - v_day));
   float dash = 1.0;
   if (v_along.y < v_projected) {
     // Flown on paper, not observed: broken into dashes that keep their size on screen.
@@ -313,7 +328,7 @@ void main() {
     dash = mix(dash, 0.5, smoothstep(0.35, 0.85, fwidth(v_along.y) / period));
   }
   float alpha = v_color.a * fade * edge * dash;
-  out_FragColor = vec4(czm_gammaCorrect(color), mix(0.7, 1.0, u_day)) * alpha;
+  out_FragColor = vec4(czm_gammaCorrect(color), mix(0.7, 1.0, v_day)) * alpha;
 }
 `;
 
@@ -323,15 +338,17 @@ ${INSTANCE}
 out vec2 v_at;
 flat out float v_radius;
 flat out float v_alpha;
+flat out float v_day;
 
 void main() {
   v_radius = max(15.0, i_size.y * 0.72 + 5.0);
   // Up close the aircraft needs no pointing out.
-  v_alpha = 1.0 - smoothstep(60.0, 110.0, i_size.y);
+  v_alpha = 1.0 - smoothstep(40.0, 70.0, i_size.y);
   if (i_size.w < 2.0 || v_alpha <= 0.0) {
     gl_Position = NOWHERE;
     return;
   }
+  v_day = dayAt(surfaceUp());
   v_at = a_vertex.xy * (v_radius + 6.0);
   gl_Position = czm_projection * vec4(toEye(i_place.xyz), 1.0);
   gl_Position.xy += v_at * 2.0 / u_canvas * gl_Position.w;
@@ -342,7 +359,7 @@ export const RING_FS = /* glsl */ `
 in vec2 v_at;
 flat in float v_radius;
 flat in float v_alpha;
-uniform float u_day;
+flat in float v_day;
 
 void main() {
   float distance = abs(length(v_at) - v_radius);
@@ -352,8 +369,8 @@ void main() {
   vec2 axis = abs(v_at);
   line *= smoothstep(2.5, 3.5, min(axis.x, axis.y));
   float shade = exp(-distance * distance / 6.0) * 0.3;
-  vec3 ink = mix(vec3(1.0), vec3(0.07, 0.11, 0.27), u_day);
-  vec3 under = mix(vec3(0.02, 0.03, 0.1), vec3(1.0), u_day);
+  vec3 ink = mix(vec3(1.0), vec3(0.07, 0.11, 0.27), v_day);
+  vec3 under = mix(vec3(0.02, 0.03, 0.1), vec3(1.0), v_day);
   float alpha = max(line, shade);
   out_FragColor = vec4(czm_gammaCorrect(mix(under, ink, line)) * alpha, alpha) * v_alpha;
 }

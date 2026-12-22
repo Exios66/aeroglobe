@@ -21,7 +21,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       title={label}
       className={cn(
         'inline-grid h-10 w-10 shrink-0 place-items-center rounded-control text-muted transition hover:bg-raised/70 hover:text-ink',
-        'aria-pressed:bg-raised aria-pressed:text-ink disabled:cursor-not-allowed disabled:opacity-40',
+        'aria-pressed:bg-raised aria-pressed:text-ink aria-pressed:shadow-[inset_0_-2px_0_rgb(var(--accent))] disabled:cursor-not-allowed disabled:opacity-40',
         className,
       )}
       {...props}

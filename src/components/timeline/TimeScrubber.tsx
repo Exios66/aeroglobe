@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { useIsMobile, useReducedMotion } from '../../hooks/useMediaQuery';
+import { useIsMobile, useMediaQuery, useReducedMotion } from '../../hooks/useMediaQuery';
 import { openingTime } from '../../sim/insights';
-import { useSettingsStore, useUiStore } from '../../store';
+import { useCatalogStore, useSettingsStore, useUiStore } from '../../store';
 import { cn } from '../../utils/cn';
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from '../../utils/playback';
+import { sourceKind, type SourceKind } from '../layout/describePicture';
+import { useFeed } from '../layout/feed';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Segmented } from '../ui/Segmented';
@@ -11,29 +13,44 @@ import { AltitudeLegend } from './AltitudeLegend';
 import { clockZone, formatClock, formatDay } from '../../utils/format';
 import { resolveSeek, trackScale } from './scale';
 import { ScrubTrack } from './ScrubTrack';
+import { startOver } from './startOver';
 
-const KIND: Record<string, string> = { opensky: 'recorded', adsblol: 'recorded', fixtures: 'simulated', simulated: 'simulated' };
+/** What the days on offer hold, by the catalog's name for their source. */
+const DAY_KIND: Record<string, string> = { opensky: 'recorded', adsblol: 'recorded', fixtures: 'simulated', simulated: 'simulated' };
 
-/** Starts or pauses the clock; at the end of the range it starts over. */
+/** What the solid part of the track holds. Live positions, too, are recorded as they arrive. */
+const OBSERVED_AS: Record<SourceKind, string> = {
+  live: 'recorded', recording: 'recorded', simulated: 'simulated', unknown: 'source not stated',
+};
+
+/** Starts or pauses the clock; at the end, with no later hour to run into, it starts over. */
 export function togglePlayback(): void {
-  const { playbackPlaying, setPlaybackPlaying, playbackTime, timeWindow, seek } = useUiStore.getState();
-  if (!timeWindow) return;
-  if (!playbackPlaying && (!playbackTime || playbackTime.getTime() >= timeWindow.end)) seek(openingTime(timeWindow));
-  setPlaybackPlaying(!playbackPlaying);
+  const { playbackPlaying, setPlaybackPlaying, playbackTime, timeWindow, globeFailed, loadedHour, dayHours } = useUiStore.getState();
+  if (!timeWindow || globeFailed) return;
+  const atEnd = !playbackTime || playbackTime.getTime() >= timeWindow.end;
+  const runsOn = loadedHour !== null && (dayHours[loadedHour + 1] ?? 0) > 0;
+  if (!playbackPlaying && atEnd && !runsOn) startOver();
+  else setPlaybackPlaying(!playbackPlaying);
+}
+
+/** True while an hour other than the one on the globe has been asked for. */
+function isLeaving({ selectedHour, loadedHour }: { selectedHour: number | null; loadedHour: number | null }): boolean {
+  return selectedHour !== null && selectedHour !== loadedHour;
 }
 
 /** Moves to a time anywhere on the track, loading another hour of the day when it is needed. */
 function goTo(time: number, playing: boolean): void {
   const ui = useUiStore.getState();
-  const scale = trackScale(ui.timeWindow, ui.dayHours, ui.selectedDataDay ?? ui.dataDays[0]?.date ?? null);
+  const scale = trackScale(ui.timeWindow, ui.dayHours, useCatalogStore.getState().dayDate);
   if (!scale) return;
   const target = resolveSeek(time, scale, ui.timeWindow, ui.dayHours, ui.loadedHour);
-  if (target.hour === null) {
+  const hour = target.hour ?? (isLeaving(ui) ? ui.loadedHour : null);
+  if (hour === null) {
     ui.setPendingSeek(null);
     ui.seek(target.time);
     return;
   }
-  ui.setSelectedHour(target.hour);
+  ui.setSelectedHour(hour);
   ui.setPendingSeek({ time: new Date(target.time), playing });
 }
 
@@ -46,6 +63,7 @@ export function TimeScrubber() {
   const playbackTime = useUiStore((state) => state.playbackTime);
   const pendingSeek = useUiStore((state) => state.pendingSeek);
   const playing = useUiStore((state) => state.playbackPlaying);
+  const globeFailed = useUiStore((state) => state.globeFailed);
   const speed = useUiStore((state) => state.playbackSpeed);
   const setSpeed = useUiStore((state) => state.setPlaybackSpeed);
   const days = useUiStore((state) => state.dataDays);
@@ -63,12 +81,18 @@ export function TimeScrubber() {
   const [holding, setHolding] = useState(false);
   const drag = useRef<{ resume: boolean; draft: number | null }>({ resume: false, draft: null });
 
-  const date = selectedDay ?? days[0]?.date ?? null;
-  const observedAs = KIND[days.find((day) => day.date === date)?.source ?? ''] ?? 'recorded';
+  // The day on the globe, which the chosen one replaces once it has loaded.
+  const date = useCatalogStore((state) => state.dayDate);
+  const { source, stale, isLoading } = useFeed();
+  const narrow = useMediaQuery('(max-width: 359px)');
+  const observedAs = OBSERVED_AS[sourceKind(source, stale, range?.recordedEnd ?? null)];
   const scale = useMemo(() => trackScale(range, hours, date), [range, hours, date]);
-  const reported = draft ?? pendingSeek?.time.getTime() ?? playbackTime?.getTime() ?? (range ? openingTime(range) : null);
+  // A time still waiting for its file is shown ahead of it, when it lies on this track.
+  const awaited = isLoading && scale && pendingSeek ? pendingSeek.time.getTime() : null;
+  const ahead = draft ?? (awaited !== null && awaited >= scale!.start && awaited <= scale!.end ? awaited : null);
+  const reported = ahead ?? playbackTime?.getTime() ?? (range ? openingTime(range) : null);
   const time = reported !== null && scale ? Math.min(scale.end, Math.max(scale.start, reported)) : reported;
-  const projected = range !== null && time !== null && time > range.recordedEnd && draft === null;
+  const projected = range !== null && time !== null && time > range.recordedEnd && time <= range.end;
 
   const onSeek = (target: number, held: boolean) => {
     const ui = useUiStore.getState();
@@ -100,7 +124,8 @@ export function TimeScrubber() {
 
   const onHour = (hour: number) => {
     const ui = useUiStore.getState();
-    if (loadedHour !== hour || !date) {
+    ui.setPendingSeek(null);
+    if (loadedHour !== hour || !date || isLeaving(ui)) {
       ui.setSelectedHour(hour);
       return;
     }
@@ -119,6 +144,7 @@ export function TimeScrubber() {
       range={range}
       time={time ?? 0}
       observedAs={observedAs}
+      projected={projected}
       clock={clock}
       smooth={playing && !holding && !reducedMotion}
       hours={hours}
@@ -135,8 +161,8 @@ export function TimeScrubber() {
     <button
       type="button"
       aria-label={playing ? 'Pause' : 'Play'}
-      title={playing ? 'Pause (space)' : 'Play (space)'}
-      disabled={!range}
+      title={globeFailed ? 'Playback needs the globe' : playing ? 'Pause (space)' : 'Play (space)'}
+      disabled={!range || globeFailed}
       onClick={togglePlayback}
       className="grid h-full w-[4.5rem] shrink-0 place-items-center border-r border-line/15 text-ink transition hover:bg-raised/70 focus-visible:-outline-offset-4 disabled:cursor-not-allowed disabled:opacity-40 max-md:h-11 max-md:w-11 max-md:rounded-control max-md:border-0"
     >
@@ -157,13 +183,16 @@ export function TimeScrubber() {
   const dayPicker = days.length > 1 ? (
     <select
       aria-label="Dataset day"
-      value={date ?? ''}
+      value={selectedDay ?? days[0].date}
       onChange={(event) => setSelectedDay(event.target.value)}
-      className="-ml-1 h-7 max-w-[11.5rem] cursor-pointer rounded-control bg-transparent px-0 text-xs text-muted transition hover:text-ink [&>option]:bg-panel [&>option]:text-ink"
+      className="-ml-1 h-7 min-w-0 max-w-[11.5rem] cursor-pointer rounded-control bg-transparent px-0 text-xs text-muted transition hover:text-ink [&>option]:bg-panel [&>option]:text-ink"
     >
       {days.map((day) => (
         <option key={day.date} value={day.date}>
-          {`${formatDay(Date.parse(`${day.date}T12:00:00Z`), 'utc')}${KIND[day.source] ? `, ${KIND[day.source]}` : ''}`}
+          {[
+            formatDay(Date.parse(`${day.date}T12:00:00Z`), 'utc').slice(0, narrow ? -5 : undefined),
+            DAY_KIND[day.source],
+          ].filter(Boolean).join(', ')}
         </option>
       ))}
     </select>
@@ -188,7 +217,7 @@ export function TimeScrubber() {
     return (
       <section aria-label="Time" data-dock className="surface absolute inset-x-0 bottom-[calc(var(--rail)+env(safe-area-inset-bottom))] z-20 h-dock border-t border-line/15 px-3">
         <div className="flex h-9 items-center gap-2 pt-1">
-          <div className="min-w-0 flex-1">{clockFace}</div>
+          <div className="flex-1 shrink-0">{clockFace}</div>
           {days.length > 1 && dayPicker}
           <select
             aria-label="Playback speed"

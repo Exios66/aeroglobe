@@ -82,6 +82,15 @@ export function behindHorizon(view: View, dx: number, dy: number, dz: number): b
   return inward > view.horizon && inward * inward > view.horizon * (x * x + y * y + z * z);
 }
 
+/**
+ * True past the plane through the horizon circle. The scene hides whatever is drawn there at ground
+ * level, so text whose lower edge crosses it would be cut.
+ */
+export function pastHorizonPlane(view: View, dx: number, dy: number, dz: number): boolean {
+  return view.horizon > 0
+    && -(dx * INVERSE_A * view.scaledX + dy * INVERSE_A * view.scaledY + dz * INVERSE_B * view.scaledZ) > view.horizon;
+}
+
 /** Clip-space depth (metres in front of the camera) of a camera-relative point. */
 export function depthOf(view: View, dx: number, dy: number, dz: number): number {
   const m = view.matrix;

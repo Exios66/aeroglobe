@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { describePicture, sourceKind } from '../../src/components/layout/describePicture';
 import { FeedValue, type Feed } from '../../src/components/layout/feed';
 import { TopBar } from '../../src/components/layout/TopBar';
-import { useMissingDay } from '../../src/hooks/useShareLink';
+import { useMissingFromLink } from '../../src/hooks/useShareLink';
 import { useFilterStore, useFlightStore, useUiStore } from '../../src/store';
 import type { Flight } from '../../src/types/flight';
 
@@ -49,19 +49,45 @@ describe('status line', () => {
     expect(screen.getByText(/^1 of 2 aircraft, /)).toBeInTheDocument();
   });
 
-  it('reports a failed load and offers a retry', () => {
+  it('counts only what is on the globe, out of what was recorded', () => {
+    const [seen, lost] = [aircraft('aaaaaa'), aircraft('bbbbbb')];
+    useFlightStore.getState().setFlights([seen, { ...lost, lastContact: END / 1000 - 600 }]);
+    show();
+    expect(screen.getByText('1 aircraft on the globe, of 2 recorded by OpenSky on 8 Nov 2026 at 18:58 UTC')).toBeInTheDocument();
+  });
+
+  it('reports a failed load in plain words and offers a retry', () => {
     useFlightStore.getState().setFlights([]);
-    const { feed } = show({ error: 'catalog.json request failed with status 404' });
-    expect(screen.getByRole('alert')).toHaveTextContent('Aircraft data did not load: catalog.json request failed with status 404');
+    const { feed } = show({ error: 'Unexpected token \'<\'' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Aircraft data did not load. Check your connection and try again.Retry$/);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(feed.retry).toHaveBeenCalled();
   });
 
-  it('says when a shared link points to a day that is gone', () => {
-    useMissingDay.setState({ day: '2026-10-01' });
+  it('says that live data has stopped updating', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:9');
+    show({ source: 'opensky', error: 'Failed to fetch' });
+    vi.unstubAllEnvs();
+    expect(screen.getByRole('alert')).toHaveTextContent('Aircraft data stopped updating.');
+  });
+
+  it('goes on describing what is on the globe after a later load fails', () => {
+    show({ error: 'Failed to fetch' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Aircraft data did not load.');
+    expect(screen.getByText(/^2 aircraft, recorded by OpenSky/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('Failed to fetch');
+  });
+
+  it('says what a shared link asked for that is not there, until another flight is chosen', () => {
+    useMissingFromLink.setState({ missing: { part: 'day', value: '2026-10-01' } });
     show();
     expect(screen.getByText('The link was to 1 Oct 2026, which is no longer available')).toBeInTheDocument();
-    useMissingDay.setState({ day: null });
+    act(() => useMissingFromLink.setState({ missing: { part: 'hour', value: '3' } }));
+    expect(screen.getByText('The link was to 03:00 UTC, an hour with no data')).toBeInTheDocument();
+    act(() => useMissingFromLink.setState({ missing: { part: 'flight', value: '478f5c' } }));
+    expect(screen.getByText('The aircraft in the link, 478F5C, is not among these')).toBeInTheDocument();
+    act(() => useFlightStore.getState().selectFlight('aaaaaa'));
+    expect(screen.queryByText(/in the link/)).toBeNull();
   });
 
   it('says that it is loading', () => {
@@ -72,7 +98,7 @@ describe('status line', () => {
 });
 
 describe('describePicture', () => {
-  const base = { stale: false, shown: 5, total: 5, time: END, range: RANGE, clock: 'utc', now: END + 20_000 } as const;
+  const base = { stale: false, shown: 5, total: 5, loaded: 5, time: END, range: RANGE, clock: 'utc', now: END + 20_000 } as const;
 
   it.each([
     ['opensky', '5 aircraft, live from OpenSky'],

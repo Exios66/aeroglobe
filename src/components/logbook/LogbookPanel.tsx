@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { fromCsv, fromJson, isImportable, toCsv, toJson } from '../../logbook/csvImportExport';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { fromCsv, fromJson, toCsv, toJson, type LogbookImport } from '../../logbook/csvImportExport';
 import type { LogbookEntry } from '../../logbook/db';
 import { useLogbookStore } from '../../logbook/logbookStore';
 import { logbookStats } from '../../logbook/stats';
@@ -9,7 +9,7 @@ import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore } from '.
 import { distanceQuantity, formatDay } from '../../utils/format';
 import { seekToFlight } from '../flight/AircraftHistoryPanel';
 import { Button } from '../ui/Button';
-import { Drawer } from '../ui/Drawer';
+import { Drawer, focusDrawerHeading } from '../ui/Drawer';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { AddFlightForm } from './AddFlightForm';
@@ -34,10 +34,21 @@ export function LogbookPanel() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const noticeId = useId();
 
   useEffect(() => {
     if (open && !loaded) void load();
   }, [open, loaded, load]);
+
+  useEffect(() => {
+    if (notice?.removed) undoRef.current?.focus({ preventScroll: true });
+  }, [notice]);
+  /** For buttons that vanish when pressed. Waits for the panel to be drawn again. */
+  const focusAdd = () => window.setTimeout(() => {
+    if (addRef.current) addRef.current.focus();
+    else focusDrawerHeading('logbook');
+  });
 
   const linked = useMemo(() => {
     const wanted = new Set(entries.map((entry) => entry.linkedFlightId));
@@ -51,7 +62,7 @@ export function LogbookPanel() {
     work.then(() => setNotice(done), () => setNotice({ text: 'The logbook could not be saved. Try again.', problem: true }));
 
   const importFile = async (file: File) => {
-    let imported: LogbookEntry[];
+    let imported: LogbookImport;
     try {
       const text = await file.text();
       imported = /\.csv$/i.test(file.name) ? fromCsv(text) : fromJson(text);
@@ -59,8 +70,7 @@ export function LogbookPanel() {
       setNotice({ text: 'That file is not a logbook. Choose a JSON or CSV file saved from here.', problem: true });
       return;
     }
-    const usable = imported.filter(isImportable);
-    const skipped = imported.length - usable.length;
+    const { entries: usable, skipped } = imported;
     await attempt(importEntries(usable), {
       text: `Imported ${usable.length} ${usable.length === 1 ? 'flight' : 'flights'}.${skipped ? ` Skipped ${skipped} without a valid date and both airports.` : ''}`,
       problem: skipped > 0,
@@ -103,18 +113,29 @@ export function LogbookPanel() {
     >
       {loadError && <p role="alert" className="mb-4 text-danger">{`The logbook could not be opened: ${loadError}`}</p>}
       {notice && (
-        <div role="status" className="mb-4 flex items-center gap-2 rounded-control bg-raised/60 py-1 pl-3 pr-1">
-          <p className={notice.problem ? 'flex-1 py-1 text-danger' : 'flex-1 py-1'}>{notice.text}</p>
+        <div role="status" className="sticky top-0 z-10 mb-4 flex items-center gap-2 rounded-control bg-raised py-1 pl-3 pr-1">
+          <p id={noticeId} className={notice.problem ? 'flex-1 py-1 text-danger' : 'flex-1 py-1'}>{notice.text}</p>
           {notice.removed && (
             <Button
+              ref={undoRef}
               variant="plain"
+              aria-describedby={noticeId}
               className="text-ink underline decoration-line/50 underline-offset-4"
-              onClick={() => void attempt(importEntries(notice.removed ?? []), { text: 'Restored.' })}
+              onClick={() => void attempt(importEntries(notice.removed ?? []), { text: 'Restored.' }).then(focusAdd)}
             >
               Undo
             </Button>
           )}
-          <IconButton icon="close" size={16} label="Dismiss message" className="h-8 w-8" onClick={() => setNotice(null)} />
+          <IconButton
+            icon="close"
+            size={16}
+            label="Dismiss message"
+            className="h-8 w-8"
+            onClick={() => {
+              setNotice(null);
+              focusAdd();
+            }}
+          />
         </div>
       )}
 
@@ -123,7 +144,7 @@ export function LogbookPanel() {
           onDone={(message) => {
             setAdding(false);
             if (message) setNotice({ text: message });
-            window.setTimeout(() => addRef.current?.focus());
+            focusAdd();
           }}
         />
       ) : entries.length > 0 && (

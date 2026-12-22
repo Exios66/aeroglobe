@@ -3,7 +3,7 @@ import { JulianDate, type Viewer } from 'cesium';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGlobeApi } from '../../src/globe/globeApi';
 import { useGlobe } from '../../src/hooks/useGlobe';
-import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore } from '../../src/store';
+import { useCatalogStore, useFilterStore, useFlightStore, useSettingsStore, useUiStore } from '../../src/store';
 import type { Flight } from '../../src/types/flight';
 
 const parts = vi.hoisted(() => {
@@ -153,6 +153,37 @@ describe('useGlobe scene', () => {
     expect(useFlightStore.getState().selectedFlightId).toBe('b');
   });
 
+  it('marks the aircraft under a mouse until it leaves, and never one under a finger', () => {
+    mount();
+    const { canvas } = viewer.scene;
+    const point = (type: string, pointerType: string) => {
+      const event = new MouseEvent(type);
+      Object.defineProperty(event, 'pointerType', { value: pointerType });
+      act(() => { canvas.dispatchEvent(event); });
+    };
+    parts.fleet.pick.mockReturnValue('b');
+    point('pointermove', 'touch');
+    expect(parts.fleet.setHovered).not.toHaveBeenCalled();
+    point('pointermove', 'mouse');
+    expect(parts.fleet.setHovered).toHaveBeenLastCalledWith('b');
+    expect(canvas.style.cursor).toBe('pointer');
+    point('pointerleave', 'mouse');
+    expect(parts.fleet.setHovered).toHaveBeenLastCalledWith(null);
+    expect(canvas.style.cursor).toBe('');
+  });
+
+  it('filters the globe by where aircraft are at the clock’s time', () => {
+    useFlightStore.getState().setFlights([A, { ...B, track: [{ ...track[0], altitude: 9000 }, { ...track[1], altitude: 200 }] }]);
+    mount();
+    act(() => useFilterStore.getState().setFilter({ altitudeRange: [20_000, 45_000] }));
+    act(() => useUiStore.getState().seek(START * 1000));
+    expect(parts.fleet.setVisible).toHaveBeenLastCalledWith(new Uint8Array([0, 1]));
+    act(() => useUiStore.getState().seek((START + 299) * 1000));
+    expect(parts.fleet.setVisible).toHaveBeenLastCalledWith(new Uint8Array([0, 0]));
+    act(() => useFilterStore.getState().resetFilters());
+    expect(parts.fleet.setVisible).toHaveBeenLastCalledWith(null);
+  });
+
   it('evaluates the fleet only when the time or the picture changed', () => {
     mount();
     viewer.frame();
@@ -210,12 +241,47 @@ describe('useGlobe clock', () => {
     expect(clockSeconds()).toBe(END);
   });
 
+  it('keeps the clock and the globe together when a seek was meant for other data', () => {
+    mount();
+    act(() => useUiStore.getState().seek((START - 7200) * 1000));
+    expect(clockSeconds()).toBe(START);
+    expect(useUiStore.getState().playbackTime?.getTime()).toBe(START * 1000);
+    act(() => {
+      useFlightStore.getState().setFlights([A, B]);
+      useUiStore.getState().seek((END + 9000) * 1000);
+    });
+    expect(clockSeconds()).toBe(END + 3600);
+    expect(useUiStore.getState().playbackTime?.getTime()).toBe((END + 3600) * 1000);
+  });
+
+  it('reports the exact time it stopped at', () => {
+    mount();
+    act(() => useUiStore.getState().setPlaybackPlaying(true));
+    act(() => viewer.advanceTo(END + 60));
+    act(() => viewer.advanceTo(END + 75));
+    act(() => useUiStore.getState().setPlaybackPlaying(false));
+    expect(useUiStore.getState().playbackTime?.getTime()).toBe((END + 75) * 1000);
+  });
+
+  it('loops a day of several hours back to its first, still playing', () => {
+    useCatalogStore.setState({ dayDate: '2026-10-12' });
+    useUiStore.setState({ loadedHour: 5, dayHours: [0, 0, 9, 2, 0, 7] });
+    mount();
+    act(() => useUiStore.getState().setPlaybackPlaying(true));
+    act(() => viewer.advanceTo(END + 3600));
+    expect(useUiStore.getState()).toMatchObject({
+      selectedHour: 2, pendingSeek: { time: new Date('2026-10-12T02:00:00Z'), playing: true },
+    });
+    act(() => useCatalogStore.setState({ dayDate: null }));
+  });
+
   it('runs on into the next recorded hour', () => {
-    useUiStore.setState({ loadedHour: 4, dayHours: [0, 0, 0, 0, 2, 7] });
+    // The recording lies in the hour from 22:00.
+    useUiStore.setState({ loadedHour: 22, dayHours: Array.from({ length: 24 }, (_, hour) => (hour >= 22 ? 2 : 0)) });
     mount();
     expect(useUiStore.getState().timeWindow?.end).toBe(END * 1000);
     act(() => useUiStore.getState().setPlaybackPlaying(true));
     act(() => viewer.advanceTo(END));
-    expect(useUiStore.getState()).toMatchObject({ selectedHour: 5, pendingSeek: { time: new Date(END * 1000), playing: true } });
+    expect(useUiStore.getState()).toMatchObject({ selectedHour: 23, pendingSeek: { time: new Date(END * 1000), playing: true } });
   });
 });

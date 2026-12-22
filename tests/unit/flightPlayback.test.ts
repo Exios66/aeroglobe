@@ -25,6 +25,13 @@ describe('flightAtTime', () => {
     expect(flightAtTime(flight, new Date(200_000))).toMatchObject({ longitude: -179, latitude: 12, lastContact: 120 });
   });
 
+  it('gives the speed and heading of that moment, not those the flight ended with', () => {
+    const [from, to] = flight.track!;
+    const track = [{ ...from, speed: 80, heading: 350 }, { ...to, speed: 100, heading: 20 }];
+    expect(flightAtTime({ ...flight, track }, new Date(105_000))).toMatchObject({ velocity: 85, trueTrack: 357.5 });
+    expect(flightAtTime(flight, new Date(105_000))).toMatchObject({ velocity: 100, trueTrack: 90 });
+  });
+
   it('leaves a flight without a track, or without a time, as it is', () => {
     const untracked = { ...flight, track: undefined };
     expect(flightAtTime(untracked, new Date(110_000))).toBe(untracked);

@@ -21,7 +21,7 @@ vi.mock('../../src/globe/fleet/renderer', () => ({
 
 const T = 1_700_000_000;
 const RECORD_BYTES = INSTANCE_FLOATS * 4;
-const STYLE: FleetStyle = { palette: 'dusk', scale: 1, trails: true, labels: true, theme: 'night' };
+const STYLE: FleetStyle = { palette: 'dusk', scale: 1, trails: true, labels: true, theme: 'night', sunlit: true };
 
 function flight(icao24: string, longitude: number, extra: Partial<Flight> = {}): Flight {
   return {

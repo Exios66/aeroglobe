@@ -5,6 +5,7 @@ import { distanceToShell, frameOf, frameOver, normalOf, pathBetween, placeOf, po
 import { HIDDEN, RECORDED, type FleetState } from '../../src/sim/fleet';
 import { DEG, headingDelta, toNormal } from '../../src/sim/geodesy';
 import type { Flight } from '../../src/types/flight';
+import { globePage, place } from '../helpers/globePage';
 
 const NONE = { left: 0, top: 0, right: 0, bottom: 0 };
 
@@ -230,7 +231,7 @@ describe('createCameraDirector', () => {
     expect(director.currentView()!.height).toBeGreaterThan(240);
     for (let i = 0; i < 60; i++) director.zoom(2);
     play(1);
-    expect(director.currentView()!.height).toBeLessThanOrEqual(40_000_001);
+    expect(director.currentView()!.height).toBeLessThanOrEqual(55_000_001);
   });
 
   it('turns north up without leaving its place', () => {
@@ -272,6 +273,64 @@ describe('createCameraDirector', () => {
     canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 400 }));
     play(3);
     expect(distanceTo(state)).toBeGreaterThan(500);
+  });
+
+  it.each([
+    ['chase', 'zoom'], ['chase', 'northUp'], ['orbit', 'zoom'], ['orbit', 'northUp'],
+  ] as const)('still holds the aircraft in %s after %s on the way there', (mode, button) => {
+    const state = fleetState([{ lon: 10, lat: 50 }]);
+    director.setFollow(mode, 0);
+    play(1, state);
+    if (button === 'zoom') director.zoom(0.5);
+    else director.northUp();
+    play(5, state);
+    const wanted = { chase: { zoom: 160, northUp: 320 }, orbit: { zoom: 35_000, northUp: 70_000 } }[mode][button];
+    expect(distanceTo(state) / wanted).toBeCloseTo(1, 1);
+    const moved = fleetState([{ lon: 11, lat: 50 }]);
+    play(0.1, moved);
+    expect(distanceTo(moved) / wanted).toBeCloseTo(1, 1);
+    expect(facing(moved)).toBeGreaterThan(0.98);
+  });
+
+  it('never jumps when a button is pressed on the way to an aircraft', () => {
+    const state = fleetState([{ lon: 10, lat: 50 }]);
+    director.setFollow('orbit', 0);
+    play(2.5, state);
+    const before = distanceTo(state);
+    director.zoom(0.5);
+    director.northUp();
+    play(0.05, state);
+    const step = distanceTo(state) / before;
+    expect(step).toBeLessThan(1);
+    expect(step).toBeGreaterThan(0.7);
+    play(3, state);
+    expect(headingDelta(director.currentView()!.heading!, 0)).toBeCloseTo(0, 0);
+  });
+
+  it('finishes a zoom asked for just before it arrives', () => {
+    const state = fleetState([{ lon: 10, lat: 50 }]);
+    director.setFollow('orbit', 0);
+    let pressed = false;
+    for (let i = 0; i < 100; i++) {
+      play(0.05, state);
+      if (!pressed && distanceTo(state) < 70_100) {
+        director.zoom(0.5);
+        pressed = true;
+      }
+    }
+    expect(distanceTo(state) / 35_000).toBeCloseTo(1, 1);
+  });
+
+  it('takes up an aircraft again when it reappears, whatever was pressed while it was away', () => {
+    const state = fleetState([{ lon: 10, lat: 50 }]);
+    director.setFollow('orbit', 0);
+    play(5, state);
+    play(0.1, fleetState([{ lon: 10, lat: 50, hidden: true }]));
+    director.zoom(2);
+    play(1);
+    const back = fleetState([{ lon: 12, lat: 50 }]);
+    play(5, back);
+    expect(facing(back)).toBeCloseTo(1, 6);
   });
 
   it('keeps the visitor’s own angle on an orbited aircraft as it moves', () => {
@@ -331,6 +390,34 @@ describe('createCameraDirector', () => {
     const held = director.currentView();
     play(3);
     expect(director.currentView()).toEqual(held);
+  });
+
+  it('shows a place in the middle of what a sheet leaves free, from higher up where that is little', () => {
+    const page = globePage({ width: 390, height: 684 }, 40, canvas);
+    page.shell.dataset.card = 'true';
+    page.add('flight-card', { top: 384, width: 390, height: 300 });
+    director.flyOver({ longitude: -30, latitude: 50, height: 5_000_000 });
+    play(4);
+    const { focal } = stageOf(390, 684, NONE);
+    const [x, y] = onScreen(
+      { position: camera.positionWC, direction: camera.directionWC, up: camera.upWC }, pointAt(toNormal(-30, 50), 0), focal,
+    )!;
+    expect(x).toBeCloseTo(0, 0);
+    expect(y).toBeCloseTo((300 - 40) / 2, 0);
+    expect(director.currentView()!.height).toBeGreaterThan(5_250_000);
+  });
+
+  it('frames the whole globe again when a panel opens, but not for a line of text', () => {
+    const page = globePage({ left: 72, width: 1368, height: 812 }, 64, canvas);
+    director.home();
+    play(4);
+    const { height } = director.currentView()!;
+    place(page.title, { width: 1368, height: 81 });
+    play(2);
+    expect(director.currentView()!.height).toBe(height);
+    place(page.title, { width: 1368, height: 140 });
+    play(2);
+    expect(director.currentView()!.height).toBeGreaterThan(height * 1.05);
   });
 
   it('frames a route only when both ends are known', () => {

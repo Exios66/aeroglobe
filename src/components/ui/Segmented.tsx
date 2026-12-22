@@ -25,7 +25,7 @@ export function Segmented<T extends string | number>({
             className={cn(
               'relative flex min-h-8 flex-1 cursor-pointer items-center justify-center whitespace-nowrap rounded-[3px] px-2.5 text-[0.8125rem] transition',
               'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent',
-              option.value === value ? 'bg-raised text-ink' : 'text-muted hover:text-ink',
+              option.value === value ? 'bg-raised text-ink shadow-[inset_0_-2px_0_rgb(var(--accent))]' : 'text-muted hover:text-ink',
             )}
           >
             <input

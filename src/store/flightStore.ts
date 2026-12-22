@@ -36,6 +36,8 @@ export const useFlightStore = create<FlightStoreState>((set) => ({
       return {
         flights: next,
         fleet: new Fleet(Array.from(next.values())),
+        // Left selected, an aircraft that is gone would come back uninvited with a later hour.
+        selectedFlightId: state.selectedFlightId !== null && next.has(state.selectedFlightId) ? state.selectedFlightId : null,
         lastUpdated: updatedAt === undefined ? new Date() : updatedAt,
       };
     }),

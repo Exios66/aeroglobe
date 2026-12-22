@@ -9,6 +9,7 @@ import { createLayout, layoutFleet, pickInstance, type LayoutOptions } from './f
 import { createFleetDrawing } from './fleet/primitive';
 import { createView, updateView } from './fleet/projection';
 import type { FrameState, ScenePrimitive } from './fleet/renderer';
+import { textBoardOf } from './textBoard';
 
 export interface FleetStyle {
   palette: AltitudePalette;
@@ -17,6 +18,8 @@ export interface FleetStyle {
   trails: boolean;
   labels: boolean;
   theme: Theme;
+  /** The globe is drawn dark where the Sun is down. */
+  sunlit: boolean;
 }
 
 /** Draws every aircraft, with its trail, in a constant number of draw calls. */
@@ -62,7 +65,7 @@ export function createFleetLayer(viewer: Viewer): FleetLayer {
   const redraw = () => {
     if (!viewer.isDestroyed()) scene.requestRender();
   };
-  const labels = createFleetLabels(redraw);
+  const labels = createFleetLabels(textBoardOf(viewer), redraw);
 
   let fleet: Fleet | null = null;
   let state: FleetState | null = null;
@@ -110,7 +113,7 @@ export function createFleetLayer(viewer: Viewer): FleetLayer {
         stale = false;
       }
       drawing.draw(primitive, frame, layout, relayout, options.trails, options.selected >= 0);
-      labels.update(fleet, state, layout, view.width, view.height, {
+      labels.update(fleet, state, layout, view, {
         nearby: labelsOn, theme, cameraHeightM: camera.positionCartographic.height,
       });
     },
@@ -168,7 +171,7 @@ export function createFleetLayer(viewer: Viewer): FleetLayer {
       options.trails = style.trails;
       labelsOn = style.labels;
       theme = style.theme;
-      drawing.setColors(style.palette, style.theme);
+      drawing.setColors(style.palette, style.theme, style.sunlit);
       changed();
     },
     update(next) {

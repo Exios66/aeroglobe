@@ -1,3 +1,4 @@
+import { useTheme } from '../../hooks/useTheme';
 import { useSettingsStore } from '../../store';
 import { ALTITUDE_MAX_FT, altitudeGradient } from '../../theme/altitude';
 import { cn } from '../../utils/cn';
@@ -12,10 +13,11 @@ const MARKS = {
 export function AltitudeLegend({ className }: { className?: string }) {
   const palette = useSettingsStore((state) => state.settings.altitudePalette);
   const units = useSettingsStore((state) => state.settings.units);
+  const theme = useTheme();
   return (
     <figure className={cn('min-w-0', className)} aria-label="Colour by altitude, low to high">
       <figcaption className="mb-1.5 text-xs text-muted">Altitude</figcaption>
-      <div className="h-1.5" style={{ background: altitudeGradient(palette) }} />
+      <div className="h-1.5" style={{ background: altitudeGradient(palette, theme) }} />
       <div className="figures relative mt-1 h-4 text-[0.6875rem] text-muted">
         {MARKS[units].map(([ft, label]) => (
           <span

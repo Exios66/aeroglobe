@@ -38,7 +38,7 @@ describe('Shell', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByTestId('globe')).toBeTruthy();
+    expect(screen.getByRole('main')).toContainElement(screen.getByTestId('globe'));
     expect(screen.getByRole('combobox', { name: /search/i })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'AeroGlobe' })).toBeTruthy();
     expect(screen.getByText('Loading aircraft positions')).toBeTruthy();

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AirportRow } from '../../src/services/staticData';
 import {
-  airborneAt, busiestArea, fastestFlight, highestFlight, lightSplit, northAtlanticCount, openingTime, phaseCounts, skyInsights,
+  airborneAt, busiestArea, fastestFlight, highestFlight, lightSplit, northAtlanticCount, openingTime, skyInsights,
   terminatorLongitude,
 } from '../../src/sim/insights';
+import { Fleet, HIDDEN } from '../../src/sim/fleet';
 import { distanceM } from '../../src/sim/geodesy';
 import { subsolarPoint, sunElevation } from '../../src/sim/solar';
 import type { Flight } from '../../src/types/flight';
@@ -37,6 +38,15 @@ describe('airborneAt', () => {
       { longitude: 2, latitude: 10, altitude: 9_000, timestamp: S + 100 },
     ];
     expect(airborneAt([flight({ longitude: 2, latitude: 10, track, lastContact: S + 100 })], NOW)[0].longitude).toBeCloseTo(1);
+  });
+
+  it('counts the aircraft the globe shows', () => {
+    const all = [0, 60, 89, 91, 170, 400].map((silence) => flight({
+      lastContact: S - silence, track: [{ longitude: 0, latitude: 10, altitude: 10_000, timestamp: S - silence, speed: 230, heading: 90 }],
+    }));
+    const drawn = new Fleet(all).evaluate(S, { project: true, horizonS: 3600, tailS: 0 }).source.filter((source) => source !== HIDDEN);
+    expect(airborneAt(all, NOW)).toHaveLength(drawn.length);
+    expect(drawn).toHaveLength(3);
   });
 });
 
@@ -124,15 +134,6 @@ describe('counts', () => {
     expect(northAtlanticCount([
       flight({ longitude: -30, latitude: 52 }), flight({ longitude: -6, latitude: 52 }), flight({ longitude: -30, latitude: 20 }),
     ])).toBe(1);
-  });
-
-  it('sorts aircraft into phases', () => {
-    const climbing = [
-      { longitude: 0, latitude: 0, altitude: 1_000, timestamp: S - 30 },
-      { longitude: 0, latitude: 0.1, altitude: 1_300, timestamp: S },
-    ];
-    expect(phaseCounts([flight(), flight({ onGround: true }), flight({ track: climbing })]))
-      .toEqual({ ground: 1, climb: 1, cruise: 1, descent: 0 });
   });
 
   it('keeps the light counts equal to the airborne count', () => {

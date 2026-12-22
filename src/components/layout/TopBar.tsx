@@ -26,7 +26,7 @@ export function TopBar({ hideSearch = false }: { hideSearch?: boolean }) {
               </a>
             )}
           </div>
-          <div className="mt-1"><StatusLine /></div>
+          <div className="top-bar-status mt-1"><StatusLine /></div>
         </div>
         <div className={cn('top-bar-search pointer-events-auto', hideSearch && 'hidden')}><SearchBar /></div>
       </div>

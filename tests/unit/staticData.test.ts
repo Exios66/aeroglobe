@@ -241,6 +241,27 @@ describe('loadLatestStates', () => {
     expect(chunkCalls).toBe(1);
   });
 
+  it('tries the hours nearest the one that failed first', async () => {
+    const fixtures = staticDataFixtures();
+    const hour = (h: number, file: string) => ({ h, file, bytes: 100, aircraft: 1 });
+    fixtures.catalog.days[0].hours = [
+      hour(4, 'gone/04.json'), hour(5, 'gone/05.json'), hour(6, 'tracks/2026-10-12/00.json'), hour(23, 'tracks/2026-10-12/00.json'),
+    ];
+    stubStaticDataFetch(fixtures);
+    clearStaticDataCache();
+    const { hour: loaded, unavailableHours } = await loadLatestStates('/data/', null, 5);
+    expect(loaded.h).toBe(6);
+    expect(unavailableHours).toEqual([5]);
+  });
+
+  it.each([{ x: 1 }, null, 'text'])('loads the aircraft when the optional files hold %j', async (damaged) => {
+    stubStaticDataFetch({ ...staticDataFixtures(), airports: damaged, airlines: damaged, flights: damaged } as never);
+    clearStaticDataCache();
+    const { states, records, airports, airlines } = await loadLatestStates('/data/');
+    expect(states).toHaveLength(1);
+    expect([records.length, airports.size, airlines.size]).toEqual([0, 0, 0]);
+  });
+
   it('throws when every hour chunk fails and reports the load as unrecoverable', async () => {
     stubStaticDataFetch();
     const originalFetch = fetch;

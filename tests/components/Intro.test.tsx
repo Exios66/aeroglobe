@@ -38,9 +38,11 @@ describe('Intro', () => {
     expect(useUiStore.getState().introOpen).toBe(false);
   });
 
-  it('stays away for the session once dismissed', () => {
+  it('stays away for the session once dismissed, and leaves the keyboard on the globe', () => {
+    render(<div role="application" tabIndex={0} />);
     show();
     fireEvent.click(screen.getByRole('button', { name: 'Explore on your own' }));
+    expect(screen.getByRole('application')).toHaveFocus();
     expect(useUiStore.getState().introOpen).toBe(false);
     expect(window.sessionStorage.getItem(INTRO_SEEN_KEY)).not.toBeNull();
     cleanup();

@@ -1,5 +1,6 @@
-import { JulianDate, ScreenSpaceEventHandler, ScreenSpaceEventType, ClockRange, type Cartesian2, type Viewer } from 'cesium';
+import { Cartesian2, JulianDate, ScreenSpaceEventHandler, ScreenSpaceEventType, ClockRange, type Viewer } from 'cesium';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { startOver } from '../components/timeline/startOver';
 import { createAirportLayer } from '../globe/airportLayer';
 import { createCameraDirector, type CameraDirector } from '../globe/cameraDirector';
 import { createEnvironment } from '../globe/environment';
@@ -16,13 +17,15 @@ import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore, type Tra
 import { useCurrentLeg } from './useCurrentLeg';
 import { useReducedMotion } from './useMediaQuery';
 import { useTheme } from './useTheme';
-import { useVisibleFlights } from './useVisibleFlights';
+import { useTraffic } from './useTraffic';
 
 /** Seconds of flight behind each aircraft. */
 const TAIL_SECONDS: Record<TrailLength, number> = { off: 0, short: 150, long: 600 };
 
 /** How often the clock is published to React while playing. The globe itself updates every frame. */
 const PUBLISH_MS = 250;
+/** How often the aircraft under a moving pointer is looked up. */
+const HOVER_MS = 60;
 
 function createScene(viewer: Viewer) {
   const locate = (icao24: string) => {
@@ -61,6 +64,7 @@ function asGlobeApi(director: CameraDirector): GlobeApi {
   return {
     ...director,
     flyTo: leaving(director.flyTo),
+    flyOver: leaving(director.flyOver),
     viewRoute: leaving(director.viewRoute),
     home: leaving(director.home),
   };
@@ -76,7 +80,7 @@ export function useGlobe(viewer: Viewer | null) {
   const flights = useFlightStore((state) => state.flights);
   const fleet = useFlightStore((state) => state.fleet);
   const selectedId = useFlightStore((state) => state.selectedFlightId);
-  const visibleFlights = useVisibleFlights();
+  const traffic = useTraffic();
   const settings = useSettingsStore((state) => state.settings);
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
@@ -125,6 +129,7 @@ export function useGlobe(viewer: Viewer | null) {
       trails: settings.trails !== 'off',
       labels: settings.labels,
       theme,
+      sunlit: settings.sunlight && settings.globeStyle === 'satellite',
     });
     scene.director.setAutoRotate(settings.autoRotate && !reducedMotion);
     scene.director.setReducedMotion(reducedMotion);
@@ -140,14 +145,14 @@ export function useGlobe(viewer: Viewer | null) {
 
   // Traffic.
   const mask = useMemo(() => {
-    if (!fleet || visibleFlights.length === flights.size) return null;
+    if (!fleet || traffic.flights.length === traffic.total) return null;
     const next = new Uint8Array(fleet.count);
-    for (const flight of visibleFlights) {
+    for (const flight of traffic.flights) {
       const slot = fleet.slotOf(flight.icao24);
       if (slot >= 0) next[slot] = 1;
     }
     return next;
-  }, [fleet, flights, visibleFlights]);
+  }, [fleet, traffic]);
 
   useEffect(() => {
     if (!scene) return;
@@ -207,7 +212,7 @@ export function useGlobe(viewer: Viewer | null) {
 
   // Clock.
   const range = useMemo(
-    () => timeWindow(fleet, settings.projectMotion, nextHour !== null),
+    () => timeWindow(fleet, settings.projectMotion, nextHour),
     [fleet, settings.projectMotion, nextHour],
   );
 
@@ -231,14 +236,22 @@ export function useGlobe(viewer: Viewer | null) {
 
   useEffect(() => {
     if (!viewer || !seekRequest) return;
-    viewer.clock.currentTime = JulianDate.fromDate(new Date(seekRequest.time));
+    // The time may have been meant for another hour, or for data that did not load.
+    const { timeWindow: playable, playbackTime, setPlaybackTime } = useUiStore.getState();
+    const time = playable ? Math.min(playable.end, Math.max(playable.start, seekRequest.time)) : seekRequest.time;
+    viewer.clock.currentTime = JulianDate.fromDate(new Date(time));
+    if (playbackTime?.getTime() !== time) setPlaybackTime(new Date(time));
     viewer.scene.requestRender();
   }, [seekRequest, viewer]);
 
   useEffect(() => {
     if (!viewer) return;
-    viewer.clock.multiplier = speed;
-    viewer.clock.shouldAnimate = playing && range !== null;
+    const { clock } = viewer;
+    const pausing = clock.shouldAnimate && !playing;
+    clock.multiplier = speed;
+    clock.shouldAnimate = playing && range !== null;
+    // The clock has run on since it was last published; a still globe must match what is said of it.
+    if (pausing) useUiStore.getState().setPlaybackTime(JulianDate.toDate(clock.currentTime));
     viewer.scene.requestRender();
   }, [playing, speed, range, viewer]);
 
@@ -258,9 +271,8 @@ export function useGlobe(viewer: Viewer | null) {
         // The next hour's file opens at the instant this one ended.
         ui.setSelectedHour(nextHour);
         ui.setPendingSeek({ time: JulianDate.toDate(viewer.clock.stopTime), playing: true });
-      } else if (useSettingsStore.getState().settings.loop && ui.timeWindow) {
-        const { start, recordedEnd, end } = ui.timeWindow;
-        ui.seek(end > recordedEnd ? recordedEnd : start);
+      } else if (useSettingsStore.getState().settings.loop) {
+        startOver();
       } else {
         ui.setPlaybackPlaying(false);
       }
@@ -289,23 +301,34 @@ export function useGlobe(viewer: Viewer | null) {
   // Pointer.
   useEffect(() => {
     if (!viewer || !scene) return undefined;
-    const handler = new ScreenSpaceEventHandler(viewer.scene.canvas);
+    const { canvas } = viewer.scene;
+    const handler = new ScreenSpaceEventHandler(canvas);
     let hovered: string | null = null;
     let lastHover = 0;
     handler.setInputAction((event: { position: Cartesian2 }) => {
       const hit = scene.fleet.pick(event.position);
       if (hit) useFlightStore.getState().selectFlight(hit);
     }, ScreenSpaceEventType.LEFT_CLICK);
-    handler.setInputAction((event: { endPosition: Cartesian2 }) => {
-      if (performance.now() - lastHover < 60) return;
-      lastHover = performance.now();
-      const hit = scene.fleet.pick(event.endPosition);
+    const hover = (hit: string | null) => {
       if (hit === hovered) return;
       hovered = hit;
-      viewer.scene.canvas.style.cursor = hit ? 'pointer' : '';
+      canvas.style.cursor = hit ? 'pointer' : '';
       scene.fleet.setHovered(hit);
       viewer.scene.requestRender();
-    }, ScreenSpaceEventType.MOUSE_MOVE);
-    return () => handler.destroy();
+    };
+    const onMove = (event: PointerEvent) => {
+      // A finger has no hover: it would leave whatever it last passed over marked.
+      if (event.pointerType === 'touch' || performance.now() - lastHover < HOVER_MS) return;
+      lastHover = performance.now();
+      hover(scene.fleet.pick(new Cartesian2(event.offsetX, event.offsetY)));
+    };
+    const onLeave = () => hover(null);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerleave', onLeave);
+    return () => {
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerleave', onLeave);
+      handler.destroy();
+    };
   }, [viewer, scene]);
 }

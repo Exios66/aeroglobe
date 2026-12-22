@@ -1,5 +1,7 @@
 import type { Flight, FlightTrackPoint } from '../types/flight';
-import { advance, DEG, EARTH_RADIUS_M, fromNormal, headingDelta, headingOf, toNormal, writeEcef, type Vec3 } from './geodesy';
+import {
+  advance, DEG, EARTH_RADIUS_M, fromNormal, headingDelta, headingOf, normalizeDegrees, toNormal, writeEcef, type Vec3,
+} from './geodesy';
 
 /** Why an aircraft is where it is drawn. Only `RECORDED` positions were observed. */
 export const HIDDEN = 0;
@@ -53,17 +55,25 @@ export interface FlightSample {
 const G = 9.80665;
 /** A gap this long between samples is flown as a plain great circle: a curve would be invented. */
 const MAX_CURVED_GAP_S = 180;
-/** Aircraft hold their first or last observation this long, which covers snapshot scatter. */
-const HOLD_S = 90;
-/** Only aircraft still being observed when the recording stopped are projected onward. */
-const STILL_OBSERVED_S = 180;
+/**
+ * An aircraft silent for longer than this is no longer known to be there. It is held at its last
+ * observation until then, and is projected onward only if the recording stopped before that.
+ */
+export const SILENCE_LIMIT_S = 90;
 const TURN_DECAY_S = 45;
 /** After four time constants a decaying turn has under 2% of its rate left. */
 const TURN_SETTLED_S = TURN_DECAY_S * 4;
 const CLIMB_DECAY_S = 240;
 const CEILING_M = 13_100;
+/** Aircraft this low that are not climbing are about to land, so their course says nothing about what follows. */
 const APPROACH_FLOOR_M = 450;
+/** At airliner speed, level flight this low is a pause in an approach. */
+const AIRLINER_APPROACH_FLOOR_M = 950;
+/** 110 kt. */
+const AIRLINER_MS = 56.6;
 const MIN_FLYING_MS = 30;
+/** Faster reports are errors, usually from an aircraft whose satellite navigation is being jammed. */
+const MAX_SPEED_MS = 350;
 const MAX_BANK_DEG = 30;
 
 const NO_PROJECTION = 0;
@@ -89,9 +99,10 @@ const scratch: Record<'p' | 'v' | 'a', Vec3> = { p: [0, 0, 0], v: [0, 0, 0], a: 
 /**
  * Motion model for every loaded aircraft.
  *
- * Between observations each aircraft follows a cubic Hermite curve through its recorded points, so
- * position and velocity are both continuous and headings turn instead of snapping. Bank comes from
- * the lateral acceleration of that curve. After the last observation, aircraft that were still
+ * Between observations each aircraft follows a cubic Hermite curve through its recorded points.
+ * Speed and heading run between the reported values instead of following the curve, whose slope
+ * carries the rounding of every timestamp. Bank comes from the curve's lateral acceleration, and
+ * from the reported turn at the first and last observation. After that, aircraft that were still
  * airborne are dead-reckoned along a great circle: their turn rate and climb rate decay, climbs
  * stop at a service ceiling, and descents end near the ground.
  */
@@ -107,9 +118,13 @@ export class Fleet {
   private readonly normal: Float64Array;
   private readonly altitude: Float32Array;
   private readonly tangent: Float64Array;
-  private readonly lastSpeed: Float32Array;
-  private readonly lastHeading: Float32Array;
+  /** Ground speed at each observation, in m/s: as reported, or measured from the curve without a report. */
+  private readonly speed: Float32Array;
+  /** Heading at each observation, likewise. It counts on past 360, so that neighbours interpolate the short way. */
+  private readonly heading: Float32Array;
   private readonly lastTurnRate: Float32Array;
+  private readonly firstBank: Float32Array;
+  private readonly lastBank: Float32Array;
   private readonly lastVertical: Float32Array;
   /** NO_PROJECTION, FLY_ON or STAY_PARKED. */
   private readonly projection: Uint8Array;
@@ -142,9 +157,11 @@ export class Fleet {
     this.normal = new Float64Array(total * 3);
     this.altitude = new Float32Array(total);
     this.tangent = new Float64Array(total * 3);
-    this.lastSpeed = new Float32Array(this.count);
-    this.lastHeading = new Float32Array(this.count);
+    this.speed = new Float32Array(total);
+    this.heading = new Float32Array(total);
     this.lastTurnRate = new Float32Array(this.count);
+    this.firstBank = new Float32Array(this.count);
+    this.lastBank = new Float32Array(this.count);
     this.lastVertical = new Float32Array(this.count);
     this.projection = new Uint8Array(this.count);
     this.settledNormal = new Float64Array(this.count * 3);
@@ -159,6 +176,11 @@ export class Fleet {
         this.time[at] = point.timestamp;
         this.normal.set(toNormal(point.longitude, point.latitude), at * 3);
         this.altitude[at] = point.altitude;
+        const { speed = NaN, heading = NaN } = point;
+        // Zeros in the air stand for a velocity that never came.
+        const missing = speed === 0 && point.altitude > 0;
+        this.speed[at] = missing || speed > MAX_SPEED_MS ? NaN : speed;
+        this.heading[at] = (missing && heading === 0) || speed > MAX_SPEED_MS ? NaN : heading;
         at++;
       }
       if (track.length) {
@@ -252,7 +274,7 @@ export class Fleet {
     const end = this.start[slot + 1];
     this.hint[slot] = first;
     if (end === first) return;
-    const { time, normal, tangent, altitude } = this;
+    const { time, normal, tangent, altitude, speed, heading } = this;
 
     for (let i = first; i < end; i++) {
       const before = Math.max(first, i - 1);
@@ -270,35 +292,54 @@ export class Fleet {
       }
     }
 
+    if (end - first > 2) {
+      // With no acceleration at either end, the curve does not swing back on its way to the last point.
+      for (let axis = 0; axis < 3; axis++) {
+        for (const [edge, inner] of [[first, first + 1], [end - 1, end - 2]]) {
+          tangent[edge * 3 + axis] = 1.5 * tangent[edge * 3 + axis] - 0.5 * tangent[inner * 3 + axis];
+        }
+      }
+    }
+
     const flight = this.flights[slot];
     const last = end - 1;
     const previous = Math.max(first, last - 1);
     const dt = time[last] - time[previous];
-    const at = last * 3;
-    const n: Vec3 = [normal[at], normal[at + 1], normal[at + 2]];
-    const direction: Vec3 = [tangent[at], tangent[at + 1], tangent[at + 2]];
-    const measured = Math.hypot(...direction) * EARTH_RADIUS_M;
-    const track = flight.track;
-    const reportedHeading = track?.[track.length - 1]?.heading ?? flight.trueTrack;
-    const reportedSpeed = track?.[track.length - 1]?.speed ?? flight.velocity;
-    this.lastSpeed[slot] = Math.min(350, reportedSpeed ?? measured);
-    this.lastHeading[slot] = reportedHeading ?? (measured > 1 ? headingOf(n, direction) : 0);
-
     if (dt > 0 && dt <= MAX_CURVED_GAP_S) {
-      const vertical = (altitude[last] - altitude[previous]) / dt;
+      const climbed = altitude[last] - altitude[previous];
       // One 25 ft quantum over a short gap is noise, not a climb.
-      this.lastVertical[slot] = Math.abs(altitude[last] - altitude[previous]) < 16
-        ? 0
-        : Math.max(-25, Math.min(25, vertical));
-      const headingBefore = track?.[track.length - 2]?.heading;
-      if (headingBefore != null && reportedHeading != null) {
-        const rate = headingDelta(headingBefore, reportedHeading) / dt;
-        this.lastTurnRate[slot] = Math.abs(rate) < 0.08 ? 0 : Math.max(-3, Math.min(3, rate));
-      }
+      this.lastVertical[slot] = Math.abs(climbed) < 16 ? 0 : Math.max(-25, Math.min(25, climbed / dt));
     }
-    if (fleetEnd - time[last] > STILL_OBSERVED_S) return;
+    // Only headings that were reported, not those filled in below, are steady enough to show a turn.
+    const firstTurnRate = last > first ? this.turnRate(first) : 0;
+    this.lastTurnRate[slot] = last > first ? this.turnRate(previous) : 0;
+
+    // Gaps in the reports take the report before them, or failing that what the curve measures.
+    let knownSpeed = NaN;
+    let knownHeading = NaN;
+    for (let i = first; i < end; i++) {
+      const at = i * 3;
+      const direction: Vec3 = [tangent[at], tangent[at + 1], tangent[at + 2]];
+      const measured = Math.hypot(...direction) * EARTH_RADIUS_M;
+      if (Number.isNaN(speed[i])) speed[i] = Math.min(MAX_SPEED_MS, knownSpeed || measured);
+      else knownSpeed = speed[i];
+      const before = i > first ? heading[i - 1] : 0;
+      if (!Number.isNaN(heading[i])) knownHeading = heading[i];
+      else if (Number.isNaN(knownHeading) && measured > 1) {
+        heading[i] = headingOf([normal[at], normal[at + 1], normal[at + 2]], direction);
+      } else heading[i] = i > first ? before : flight.trueTrack ?? 0;
+      heading[i] = before + headingDelta(before, heading[i]);
+    }
+
+    if (altitude[first] > 0 && speed[first] > MIN_FLYING_MS) this.firstBank[slot] = bankOf(speed[first], firstTurnRate);
+    if (flight.onGround || speed[last] <= MIN_FLYING_MS) this.lastTurnRate[slot] = 0;
+    this.lastBank[slot] = bankOf(speed[last], this.lastTurnRate[slot]);
+    if (fleetEnd - time[last] > SILENCE_LIMIT_S) return;
     if (flight.onGround) this.projection[slot] = STAY_PARKED;
-    if (flight.onGround || this.lastSpeed[slot] <= MIN_FLYING_MS) return;
+    if (flight.onGround || speed[last] <= MIN_FLYING_MS) return;
+    const vertical = this.lastVertical[slot];
+    const floor = vertical === 0 && speed[last] >= AIRLINER_MS ? AIRLINER_APPROACH_FLOOR_M : APPROACH_FLOOR_M;
+    if (vertical <= 0 && altitude[last] < floor) return;
     this.projection[slot] = FLY_ON;
 
     const { cursor } = this;
@@ -309,6 +350,14 @@ export class Fleet {
     this.settledDirection.set(advance(cursor.n, cursor.heading, (Math.PI / 2) * EARTH_RADIUS_M).normal, slot * 3);
   }
 
+  /** Rate of turn from observation `i` to the next, in degrees per second; 0 where it is not known. */
+  private turnRate(i: number): number {
+    const dt = this.time[i + 1] - this.time[i];
+    if (!(dt > 0 && dt <= MAX_CURVED_GAP_S)) return 0;
+    const rate = headingDelta(this.heading[i], this.heading[i + 1]) / dt;
+    return Math.abs(rate) >= 0.08 ? Math.max(-3, Math.min(3, rate)) : 0;
+  }
+
   private locate(slot: number, time: number, options: Pick<EvaluateOptions, 'project' | 'horizonS'>): void {
     const { cursor } = this;
     const first = this.start[slot];
@@ -317,7 +366,7 @@ export class Fleet {
     cursor.bank = 0;
     // The reported flag describes the last observation; earlier ones speak through their altitude.
     cursor.onGround = this.flights[slot].onGround;
-    if (last < first || time < this.time[first] - HOLD_S) {
+    if (last < first || time < this.time[first] - SILENCE_LIMIT_S) {
       cursor.source = HIDDEN;
       return;
     }
@@ -329,7 +378,7 @@ export class Fleet {
     if (time <= this.time[first] || first === last) {
       this.hold(slot, first);
       if (first !== last) {
-        this.within(first, this.time[first]);
+        this.within(slot, first, this.time[first]);
         cursor.onGround = cursor.altitudeM <= 0;
       }
       return;
@@ -349,7 +398,7 @@ export class Fleet {
     }
     while (i < last - 1 && this.time[i + 1] < time) i++;
     this.hint[slot] = i;
-    this.within(i, time);
+    this.within(slot, i, time);
     if (time < this.time[last]) cursor.onGround = cursor.altitudeM <= 0;
   }
 
@@ -359,21 +408,21 @@ export class Fleet {
     for (let axis = 0; axis < 3; axis++) cursor.n[axis] = this.normal[at + axis];
     if (!rates) return;
     cursor.altitudeM = this.altitude[index];
-    cursor.heading = this.lastHeading[slot];
-    cursor.speed = this.lastSpeed[slot];
+    cursor.heading = normalizeDegrees(this.heading[index]);
+    cursor.speed = this.speed[index];
     cursor.vertical = this.lastVertical[slot];
+    cursor.bank = this.lastBank[slot];
   }
 
   /** Cubic Hermite interpolation inside segment `i`, on the sphere. */
-  private within(i: number, time: number): void {
-    const { cursor, normal, tangent } = this;
+  private within(slot: number, i: number, time: number): void {
+    const { cursor, normal, tangent, altitude } = this;
     const dt = this.time[i + 1] - this.time[i];
     const u = dt > 0 ? Math.max(0, Math.min(1, (time - this.time[i]) / dt)) : 1;
     const curved = dt <= MAX_CURVED_GAP_S;
     const u2 = u * u;
     const u3 = u2 * u;
     const { p, v, a } = scratch;
-    a[0] = a[1] = a[2] = 0;
     if (curved) {
       for (let axis = 0; axis < 3; axis++) {
         const p0 = normal[i * 3 + axis];
@@ -390,38 +439,39 @@ export class Fleet {
       const so = Math.sin(omega) || 1;
       const k0 = omega < 1e-9 ? 1 - u : Math.sin((1 - u) * omega) / so;
       const k1 = omega < 1e-9 ? u : Math.sin(u * omega) / so;
-      const d0 = omega < 1e-9 ? -1 : (-omega * Math.cos((1 - u) * omega)) / so;
-      const d1 = omega < 1e-9 ? 1 : (omega * Math.cos(u * omega)) / so;
-      for (let axis = 0; axis < 3; axis++) {
-        p[axis] = k0 * normal[i * 3 + axis] + k1 * normal[i * 3 + 3 + axis];
-        v[axis] = (d0 * normal[i * 3 + axis] + d1 * normal[i * 3 + 3 + axis]) / dt;
-      }
+      for (let axis = 0; axis < 3; axis++) p[axis] = k0 * normal[i * 3 + axis] + k1 * normal[i * 3 + 3 + axis];
     }
     const length = Math.hypot(p[0], p[1], p[2]) || 1;
     for (let axis = 0; axis < 3; axis++) cursor.n[axis] = p[axis] / length;
-    const speed = Math.hypot(v[0], v[1], v[2]) * EARTH_RADIUS_M;
-    cursor.speed = speed;
-    cursor.altitudeM = this.altitude[i] + (this.altitude[i + 1] - this.altitude[i]) * u;
-    cursor.vertical = dt > 0 ? (this.altitude[i + 1] - this.altitude[i]) / dt : 0;
+    cursor.altitudeM = altitude[i] + (altitude[i + 1] - altitude[i]) * u;
     if (!this.wantHeading) return;
-    if (speed > 1) cursor.heading = headingOf(cursor.n, v);
-    if (curved && speed > MIN_FLYING_MS) {
+    cursor.vertical = dt > 0 ? (altitude[i + 1] - altitude[i]) / dt : 0;
+    cursor.heading = normalizeDegrees(this.heading[i] + (this.heading[i + 1] - this.heading[i]) * u);
+    // Between two sightings on the ground this far apart, an aircraft was parked and not taxiing throughout.
+    const parked = !curved && u > 0 && u < 1 && altitude[i] <= 0 && altitude[i + 1] <= 0;
+    cursor.speed = parked ? 0 : this.speed[i] + (this.speed[i + 1] - this.speed[i]) * u;
+
+    const curveMs = curved ? Math.hypot(v[0], v[1], v[2]) * EARTH_RADIUS_M : 0;
+    if (curveMs > MIN_FLYING_MS) {
       // Coordinated turn: tan(bank) = lateral acceleration / g. n x v points left of travel.
       const [x, y, z] = cursor.n;
       const left = ((y * v[2] - z * v[1]) * a[0] + (z * v[0] - x * v[2]) * a[1] + (x * v[1] - y * v[0]) * a[2])
-        / (Math.hypot(v[0], v[1], v[2]) || 1);
-      const bank = Math.atan((-left * EARTH_RADIUS_M) / G) / DEG;
-      cursor.bank = clampBank(bank);
+        * (EARTH_RADIUS_M / curveMs);
+      cursor.bank = clampBank(Math.atan((-left * EARTH_RADIUS_M) / G) / DEG);
     }
+    if (i === this.start[slot]) cursor.bank += (this.firstBank[slot] - cursor.bank) * (1 - u);
+    if (i + 2 === this.start[slot + 1]) cursor.bank += (this.lastBank[slot] - cursor.bank) * u;
   }
 
   /** Dead reckoning, `dt` seconds past the last observation. */
   private beyond(slot: number, last: number, dt: number, options: Pick<EvaluateOptions, 'project' | 'horizonS'>): void {
     const { cursor } = this;
     const mode = this.projection[slot];
-    if (!options.project || mode === NO_PROJECTION || dt > options.horizonS) {
+    // A parked aircraft goes nowhere, so its last observation serves as long as anyone's.
+    const waiting = mode === STAY_PARKED && dt <= SILENCE_LIMIT_S;
+    if (!options.project || mode === NO_PROJECTION || waiting || dt > options.horizonS) {
       this.hold(slot, last);
-      cursor.source = dt <= HOLD_S ? RECORDED : HIDDEN;
+      cursor.source = dt <= SILENCE_LIMIT_S ? RECORDED : HIDDEN;
       return;
     }
     cursor.source = PROJECTED;
@@ -447,14 +497,13 @@ export class Fleet {
         return;
       }
     }
-    cursor.speed = this.lastSpeed[slot];
+    cursor.speed = this.speed[last];
 
     const turn = this.lastTurnRate[slot];
     if (turn !== 0 && dt < TURN_SETTLED_S) {
       this.hold(slot, last, false);
       this.turnFrom(slot, cursor.n, dt);
-      const rate = turn * Math.exp(-dt / TURN_DECAY_S) * DEG;
-      cursor.bank = clampBank(Math.atan((cursor.speed * rate) / G) / DEG);
+      cursor.bank = bankOf(cursor.speed, turn * Math.exp(-dt / TURN_DECAY_S));
       return;
     }
     // The settled course: a great circle through `settledNormal` along `settledDirection`.
@@ -475,11 +524,12 @@ export class Fleet {
   private turnFrom(slot: number, n: Vec3, dt: number): void {
     const { cursor } = this;
     const turn = this.lastTurnRate[slot];
-    const speed = this.lastSpeed[slot];
+    const last = this.start[slot + 1] - 1;
+    const speed = this.speed[last];
     const steps = Math.max(1, Math.ceil(dt / 15));
     const step = dt / steps;
     let normal = n;
-    let heading = this.lastHeading[slot];
+    let heading = this.heading[last];
     for (let k = 0; k < steps; k++) {
       const swept = turn * TURN_DECAY_S * (Math.exp((-k * step) / TURN_DECAY_S) - Math.exp((-(k + 1) * step) / TURN_DECAY_S));
       const leg = advance(normal, heading + swept / 2, speed * step);
@@ -487,8 +537,13 @@ export class Fleet {
       heading = leg.heading + swept / 2;
     }
     for (let axis = 0; axis < 3; axis++) cursor.n[axis] = normal[axis];
-    cursor.heading = (heading + 360) % 360;
+    cursor.heading = normalizeDegrees(heading);
   }
+}
+
+/** Bank of a coordinated turn, in degrees, at a speed in m/s and a rate of turn in degrees per second. */
+function bankOf(speedMs: number, rate: number): number {
+  return clampBank(Math.atan((speedMs * rate * DEG) / G) / DEG);
 }
 
 function clampBank(degrees: number): number {
@@ -501,12 +556,22 @@ function observations(flight: Flight): FlightTrackPoint[] {
   for (const point of flight.track ?? []) {
     if (!track.length || point.timestamp > track[track.length - 1].timestamp) track.push(point);
   }
-  if (track.length) return track;
+  const last = track.at(-1);
+  if (last) {
+    // Positions that came without a velocity can still end in a state that has one.
+    if (last.speed === undefined) track[track.length - 1] = { ...last, ...velocityOf(flight) };
+    return track;
+  }
   if (!Number.isFinite(flight.longitude) || !Number.isFinite(flight.latitude)) return [];
   return [{
     longitude: flight.longitude,
     latitude: flight.latitude,
     altitude: flight.baroAltitude ?? 0,
     timestamp: Number.isFinite(flight.lastContact) ? flight.lastContact : 0,
+    ...velocityOf(flight),
   }];
+}
+
+function velocityOf(flight: Flight): Pick<FlightTrackPoint, 'speed' | 'heading'> {
+  return { speed: flight.velocity ?? undefined, heading: flight.trueTrack ?? undefined };
 }

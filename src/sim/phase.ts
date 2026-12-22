@@ -23,9 +23,13 @@ export function verticalRate(flight: Flight): number | null {
   return seconds > 0 ? (last.altitude - first.altitude) / seconds : null;
 }
 
+export function phaseOf(onGround: boolean, verticalMs: number): FlightPhase {
+  if (onGround) return 'ground';
+  if (verticalMs > LEVEL_MS) return 'climb';
+  return verticalMs < -LEVEL_MS ? 'descent' : 'cruise';
+}
+
+/** The phase an aircraft was in when it was last observed. */
 export function flightPhase(flight: Flight): FlightPhase {
-  if (flight.onGround) return 'ground';
-  const rate = verticalRate(flight) ?? 0;
-  if (rate > LEVEL_MS) return 'climb';
-  return rate < -LEVEL_MS ? 'descent' : 'cruise';
+  return phaseOf(flight.onGround, verticalRate(flight) ?? 0);
 }

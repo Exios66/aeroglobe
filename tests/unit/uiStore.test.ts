@@ -38,9 +38,17 @@ describe('uiStore', () => {
     expect(useUiStore.getState().playbackTime?.getTime()).toBe(5000);
   });
 
-  it('forgets the time of the previous day when another day is chosen', () => {
+  it('cannot play without a globe', () => {
+    useUiStore.setState({ playbackPlaying: true, tourStep: 2 });
+    useUiStore.getState().setGlobeFailed();
+    expect(useUiStore.getState()).toMatchObject({ playbackPlaying: false, introOpen: false, tourStep: null });
+    useUiStore.getState().setPlaybackPlaying(true);
+    expect(useUiStore.getState().playbackPlaying).toBe(false);
+  });
+
+  it('stops the clock, and leaves it where it is, when another day is chosen', () => {
     useUiStore.setState({ playbackTime: new Date(1), playbackPlaying: true, selectedHour: 3 });
     useUiStore.getState().setSelectedDataDay('2026-10-12');
-    expect(useUiStore.getState()).toMatchObject({ playbackTime: null, playbackPlaying: false, selectedHour: null });
+    expect(useUiStore.getState()).toMatchObject({ playbackTime: new Date(1), playbackPlaying: false, selectedHour: null });
   });
 });

@@ -249,6 +249,8 @@ export function simulateLeg(from: Airport, to: Airport, type: AircraftType, rand
   const steps = km > 9000 ? 2 : km > 4500 ? 1 : 0;
 
   const out = taxi(taxiRoute(from, departure, -RUNWAY_HALF_M, (random() - 0.5) * 1200).reverse(), 0);
+  // It starts from rest, so an aircraft parked between two legs does not seem to gather speed at the stand.
+  out[0].gsKt = 0;
   let t = Math.ceil(out[out.length - 1].t) + 20 + Math.floor(random() * 100);
   let s = 0;
   let speed = 0;

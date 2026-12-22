@@ -6,10 +6,10 @@ import { shouldPollApi } from '../../services/api';
 import { fetchFlightDetail } from '../../services/aviationstack';
 import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore, type FollowMode } from '../../store';
 import type { Flight } from '../../types/flight';
-import { cn } from '../../utils/cn';
 import { clockZone, countryName, formatClock, formatDuration } from '../../utils/format';
 import { isPlausibleAltitude } from '../../utils/geo';
 import { Button } from '../ui/Button';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { IconButton } from '../ui/IconButton';
 import { Segmented } from '../ui/Segmented';
 import { AddToLogbook } from './AddToLogbook';
@@ -33,7 +33,23 @@ const FOLLOW: { value: FollowMode; label: string; title: string }[] = [
 /** The selected flight, in the column at the right edge; a sheet on phones. */
 export function FlightCard() {
   const flight = useFlightStore((state) => (state.selectedFlightId ? state.flights.get(state.selectedFlightId) ?? null : null));
-  return flight && <Card flight={flight} />;
+  return flight && (
+    <ErrorBoundary resetKey={flight.icao24} fallback={<BrokenCard />}>
+      <Card flight={flight} />
+    </ErrorBoundary>
+  );
+}
+
+function BrokenCard() {
+  return (
+    <section
+      role="alert"
+      className="flight-card surface border-line/15 p-5"
+    >
+      <p className="text-muted">This flight could not be shown.</p>
+      <Button className="mt-3" onClick={() => useFlightStore.getState().selectFlight(null)}>Close flight</Button>
+    </section>
+  );
 }
 
 /** Asks the API for the route of a flight that has none. Recorded data never needs it. */
@@ -66,11 +82,11 @@ function Card({ flight: loaded }: { flight: Flight }) {
   const airlines = useCatalogStore((state) => state.airlines);
   const followMode = useUiStore((state) => state.followMode);
   const setFollowMode = useUiStore((state) => state.setFollowMode);
-  const drawerOpen = useUiStore((state) => state.drawer !== null);
   const api = useGlobeApi((state) => state.api);
+  const globeFailed = useUiStore((state) => state.globeFailed);
   const live = useFlightSample(loaded);
   const loading = useFlightDetail(flight);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const { icao24, detail, track } = flight;
 
   // Focus moves in when a flight is chosen and returns to where it was on closing.
@@ -80,8 +96,9 @@ function Card({ flight: loaded }: { flight: Flight }) {
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   }, []);
+  // The heading and not a button, so that the space bar still plays and pauses.
   useEffect(() => {
-    closeRef.current?.focus({ preventScroll: true });
+    headingRef.current?.focus({ preventScroll: true });
   }, [icao24]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -101,22 +118,19 @@ function Card({ flight: loaded }: { flight: Flight }) {
   const airborne = !(sample ?? flight).onGround;
   const flew = !flight.onGround || track?.some(({ altitude }) => altitude > 0);
   const plausible = isPlausibleAltitude(flight.baroAltitude ?? 0);
-  const replayable = track && track.length > 1 && track[track.length - 1].timestamp - track[0].timestamp >= MIN_REPLAY_S;
+  const replayable = !globeFailed && track && track.length > 1 && track[track.length - 1].timestamp - track[0].timestamp >= MIN_REPLAY_S;
 
   return (
+    // Keyed so the next flight starts at the top.
     <section
+      key={icao24}
       role="dialog"
       aria-label={`Flight ${label}`}
-      className={cn(
-        'surface absolute bottom-dock right-0 top-0 z-20 flex w-[var(--card,22rem)] flex-col border-l border-line/15',
-        'max-md:inset-x-0 max-md:bottom-[var(--phone-bars)] max-md:top-auto max-md:h-[min(36dvh,24rem)] max-md:w-auto max-md:border-l-0 max-md:border-t',
-        // One sheet at a time on phones: an open drawer comes first.
-        drawerOpen && 'max-md:hidden',
-      )}
+      className="flight-card surface flex flex-col border-line/15"
     >
       <header className="flex shrink-0 items-start gap-2 px-5 pb-3 pt-5 max-md:pb-2 max-md:pt-3">
         <div className="min-w-0 flex-1">
-          <h2 className="display truncate text-[1.75rem] max-md:text-2xl">{label}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="display truncate text-[1.75rem] focus-visible:outline-none max-md:text-2xl">{label}</h2>
           <p className="mt-1 truncate max-md:mt-0">{operator}</p>
           {(detail?.aircraftType || detail?.registration) && (
             <p className="truncate text-muted">
@@ -125,11 +139,10 @@ function Card({ flight: loaded }: { flight: Flight }) {
           )}
           <StateLine live={live} simulated={simulated} />
         </div>
-        <IconButton ref={closeRef} icon="close" label="Close flight" className="-mr-2 -mt-1" onClick={() => selectFlight(null)} />
+        <IconButton icon="close" label="Close flight" className="-mr-2 -mt-1" onClick={() => selectFlight(null)} />
       </header>
 
-      {/* Keyed so the next flight starts at the top. */}
-      <div key={icao24} className="scroll-area min-h-0 flex-1 px-5">
+      <div className="scroll-area min-h-0 flex-1 px-5">
         <RouteBlock flight={flight} sample={sample} time={live.time} loading={loading} />
         {sample && <Instruments sample={sample} />}
         {!plausible && (
@@ -163,10 +176,12 @@ function Card({ flight: loaded }: { flight: Flight }) {
         </div>
       </div>
 
-      <footer className="flex shrink-0 items-center gap-3 border-t border-line/15 px-5 py-3 max-md:py-1.5">
-        <span aria-hidden="true" className="text-muted">Camera</span>
-        <Segmented label="Camera" labelHidden className="flex-1" value={followMode} options={FOLLOW} onChange={setFollowMode} />
-      </footer>
+      {!globeFailed && (
+        <footer className="flex shrink-0 items-center gap-3 border-t border-line/15 px-5 py-3 max-md:py-1.5">
+          <span aria-hidden="true" className="text-muted">Camera</span>
+          <Segmented label="Camera" labelHidden className="flex-1" value={followMode} options={FOLLOW} onChange={setFollowMode} />
+        </footer>
+      )}
     </section>
   );
 }

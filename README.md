@@ -22,7 +22,7 @@ Recorded air traffic on a 3D Earth, lit by the Sun as it was at that moment. Pic
 - **Keeps a personal logbook** in your browser, with arcs on the globe, totals, and JSON and CSV import and export. Nothing is uploaded.
 - **Adapts.** Night and day themes, phone and desktop layouts, keyboard use, reduced motion, three levels of drawing quality, and links that reopen the same view.
 
-Press `/` to search and the space bar to play or pause.
+Press `/` to search and the space bar to play or pause. With the globe in focus, the arrow keys turn it and plus and minus zoom.
 
 ## How it works
 
@@ -33,7 +33,7 @@ simulated day   ──┘   segment,     hourly chunks,   src/sim/        per ki
                       simplify     flight index                     src/globe/fleet/
 ```
 
-- **Motion** (`src/sim/`). Recorded points are joined by cubic Hermite curves, so aircraft turn instead of snapping. Bank angle comes from the curve's sideways acceleration. Past the last observation, an aircraft follows a great circle while its turn and climb rates decay.
+- **Motion** (`src/sim/`). Recorded points are joined by cubic Hermite curves, so aircraft turn instead of snapping. Speed and heading are the reported ones, and bank angle comes from the curve's sideways acceleration. Past the last observation, an aircraft follows a great circle while its turn and climb rates decay.
 - **Drawing** (`src/globe/`). The fleet is drawn by custom instanced WebGL commands inside CesiumJS rather than as Cesium entities. Sizes, crowding and picking are worked out on the CPU so that what you see is what you can click. A paused globe draws nothing.
 - **Hosting.** The public site is static files. Imagery, coastlines, time zones and fonts are bundled, so the globe works without a map server or an API key. Network imagery only sharpens it.
 

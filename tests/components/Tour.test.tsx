@@ -20,7 +20,7 @@ const FLIGHTS = [
 ];
 const CONTEXT = { kind: 'recording', clock: 'utc', units: 'aviation', palette: 'dusk', sunlight: true, projects: true, recordedEnd: END } as const;
 
-const flyTo = vi.fn();
+const flyOver = vi.fn();
 const home = vi.fn();
 const show = () => render(
   <FeedValue value={{ source: 'snapshot', stale: false, isLoading: false, error: null, retry: () => undefined }}>
@@ -31,9 +31,9 @@ const show = () => render(
 );
 
 beforeEach(() => {
-  flyTo.mockClear();
+  flyOver.mockClear();
   home.mockClear();
-  useGlobeApi.getState().setApi({ flyTo, home } as unknown as GlobeApi);
+  useGlobeApi.getState().setApi({ flyOver, home } as unknown as GlobeApi);
   useUiStore.setState({ ...initial, tourStep: 0, playbackSpeed: 60, timeWindow: { start: END - 30_000, recordedEnd: END, end: END + 3_600_000 } }, true);
   useFlightStore.setState({ selectedFlightId: null });
   useFlightStore.getState().setFlights(FLIGHTS);
@@ -74,7 +74,7 @@ describe('Tour', () => {
     show();
     expect(screen.getByRole('heading')).toHaveFocus();
     expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
-    await waitFor(() => expect(flyTo).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(flyOver).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));

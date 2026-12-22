@@ -1,4 +1,6 @@
-import { flightPhase, type FlightPhase } from '../sim/phase';
+import type { Fleet, FlightSample } from '../sim/fleet';
+import { flightPhase, phaseOf, type FlightPhase } from '../sim/phase';
+import { PROJECTION_HORIZON_S } from '../sim/timeWindow';
 import type { FilterState, RegionCode } from '../types/filters';
 import type { Flight, FlightStatus } from '../types/flight';
 import { ALTITUDE_MAX_FT } from '../theme/altitude';
@@ -8,31 +10,73 @@ import { compileQuery, operatorCode, type Reference } from './match';
 export const ALTITUDE_BIN_FT = 1000;
 const BINS = ALTITUDE_MAX_FT / ALTITUDE_BIN_FT;
 
-/** What every filter needs to know about each loaded aircraft, worked out once per load. */
-interface TrafficIndex {
-  flights: Flight[];
-  altitudeFt: Float32Array;
-  region: (RegionCode | null)[];
-  phase: FlightPhase[];
-  operator: (string | null)[];
+/** Which picture of the traffic to describe: the clock's, on the globe's own motion model. */
+export interface TrafficMoment {
+  fleet: Fleet | null;
+  /** Whether the globe carries aircraft past their last observation. */
+  project: boolean;
+  /** Unix milliseconds; null describes each aircraft as it was last reported. */
+  time: number | null;
 }
 
-const indexes = new WeakMap<Map<string, Flight>, TrafficIndex>();
+/** The aircraft on the globe at one moment, with what every filter needs to know about them. */
+export interface TrafficIndex {
+  /** Unix milliseconds; null while `flights` are last reports. */
+  time: number | null;
+  /** The data this was made from, with aircraft that are not on the globe at `time`. */
+  loaded: ReadonlyMap<string, Flight>;
+  flights: Flight[];
+  phase: FlightPhase[];
+  /** Regions are looked up on demand: they take longer than everything else together. */
+  regionOf: (index: number) => RegionCode | null;
+}
 
-function indexOf(map: Map<string, Flight>): TrafficIndex {
-  let index = indexes.get(map);
-  if (!index) {
-    const flights = Array.from(map.values());
-    index = {
-      flights,
-      altitudeFt: Float32Array.from(flights, (flight) => metersToFeet(flight.baroAltitude)),
-      region: flights.map((flight) => getRegionForCoordinates(flight.longitude, flight.latitude)),
-      phase: flights.map(flightPhase),
-      operator: flights.map((flight) => operatorCode(flight.callsign)),
-    };
-    indexes.set(map, index);
+/** The flight as it is at the sampled moment. */
+function placed(flight: Flight, sample: FlightSample): Flight {
+  const tracked = Boolean(flight.track?.length);
+  return {
+    ...flight,
+    longitude: sample.longitude,
+    latitude: sample.latitude,
+    // The motion model reads a missing report as 0; the panels say that it is missing.
+    baroAltitude: tracked || flight.baroAltitude !== null ? sample.altitudeM : null,
+    velocity: tracked || flight.velocity !== null ? sample.speedMs : null,
+    trueTrack: sample.headingDeg,
+    onGround: sample.onGround,
+  };
+}
+
+/**
+ * Places every aircraft at `moment`, leaving out those that are not on the globe then. It samples
+ * the fleet one aircraft at a time because `Fleet.evaluate` would overwrite the frame being drawn.
+ */
+export function indexTraffic(map: Map<string, Flight>, { fleet, project, time }: TrafficMoment): TrafficIndex {
+  const flights: Flight[] = [];
+  const phase: FlightPhase[] = [];
+  for (const flight of map.values()) {
+    if (!fleet || time === null) {
+      flights.push(flight);
+      phase.push(flightPhase(flight));
+      continue;
+    }
+    const sample = fleet.sample(flight.icao24, time / 1000, { project, horizonS: PROJECTION_HORIZON_S });
+    if (!sample) continue;
+    flights.push(placed(flight, sample));
+    phase.push(phaseOf(sample.onGround, sample.verticalMs));
   }
-  return index;
+  const regions: (RegionCode | null | undefined)[] = [];
+  return {
+    time: fleet ? time : null,
+    loaded: map,
+    flights,
+    phase,
+    regionOf: (index) => {
+      const known = regions[index];
+      if (known !== undefined) return known;
+      const { longitude, latitude } = flights[index];
+      return (regions[index] = getRegionForCoordinates(longitude, latitude));
+    },
+  };
 }
 
 /** Counts per value. Each group ignores its own filter, so it shows what choosing a value would give. */
@@ -47,8 +91,20 @@ export interface TrafficCounts {
 }
 
 export interface TrafficView {
+  /** Unix milliseconds; null while the view holds last reports. */
+  time: number | null;
+  /** Aircraft that pass the filters, as they are at `time`. */
   flights: Flight[];
-  counts: TrafficCounts;
+  /** How many aircraft are on the globe at `time`, filtered out or not. */
+  total: number;
+  /** The data this was made from, with aircraft that are not on the globe at `time`. */
+  loaded: ReadonlyMap<string, Flight>;
+  /** The filters this view answers. */
+  filters: FilterState;
+  /** Worked out when first read. */
+  readonly counts: TrafficCounts;
+  /** One aircraft at `time`, filtered out or not; null when it is not on the globe. */
+  find: (icao24: string) => Flight | null;
 }
 
 const ALTITUDE = 1;
@@ -58,57 +114,73 @@ const OPERATOR = 8;
 const TYPE = 16;
 const STATUS = 32;
 
-const add = <K>(counts: Map<K, number>, key: K) => counts.set(key, (counts.get(key) ?? 0) + 1);
+const has = <K>(chosen: Set<K>, value: K | null | undefined): boolean => value != null && chosen.has(value);
 
-/**
- * Applies every filter in one pass. An aircraft that fails a single filter still counts towards
- * that filter's own group, which is what lets the panel show useful numbers for unchosen values.
- */
-export function viewTraffic(map: Map<string, Flight>, filters: FilterState, reference: Reference): TrafficView {
-  const index = indexOf(map);
+const add = <K>(counts: Map<K, number>, key: K | null | undefined) => {
+  if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+};
+
+/** Applies every filter to the traffic in `index`. */
+export function viewTraffic(index: TrafficIndex, filters: FilterState, reference: Reference): TrafficView {
   const matches = compileQuery(filters.searchQuery, reference);
   const regions = new Set(filters.regions);
   const phases = new Set(filters.phases);
   const operators = new Set(filters.airlines);
   const types = new Set(filters.aircraftTypes);
   const statuses = new Set(filters.statuses);
-  const counts: TrafficCounts = {
-    altitude: new Uint32Array(BINS),
-    regions: new Map(),
-    phases: new Map(),
-    operators: new Map(),
-    types: new Map(),
-    statuses: new Map(),
-  };
-  const flights: Flight[] = [];
 
-  for (let i = 0; i < index.flights.length; i++) {
+  /** The filters aircraft `i` fails, as bits; -1 when it does not match the text. */
+  const failures = (i: number): number => {
     const flight = index.flights[i];
-    if (matches && matches(flight) < 0) continue;
-    const altitude = index.altitudeFt[i];
-    const region = index.region[i];
-    const phase = index.phase[i];
-    const operator = index.operator[i];
-    const type = flight.detail?.aircraftType || null;
-    const status = flight.detail?.status ?? null;
-
+    if (matches && matches(flight) < 0) return -1;
+    const { detail } = flight;
     let failed = 0;
-    if (!isWithinAltitudeRange(altitude, filters.altitudeRange)) failed |= ALTITUDE;
-    if (regions.size && !(region && regions.has(region))) failed |= REGION;
-    if (phases.size && !phases.has(phase)) failed |= PHASE;
-    if (operators.size && !(operator && operators.has(operator))) failed |= OPERATOR;
-    if (types.size && !(type && types.has(type))) failed |= TYPE;
-    if (statuses.size && !(status && statuses.has(status))) failed |= STATUS;
+    if (!isWithinAltitudeRange(metersToFeet(flight.baroAltitude), filters.altitudeRange)) failed |= ALTITUDE;
+    if (regions.size && !has(regions, index.regionOf(i))) failed |= REGION;
+    if (phases.size && !phases.has(index.phase[i])) failed |= PHASE;
+    if (operators.size && !has(operators, operatorCode(flight.callsign))) failed |= OPERATOR;
+    if (types.size && !has(types, detail?.aircraftType)) failed |= TYPE;
+    if (statuses.size && !has(statuses, detail?.status)) failed |= STATUS;
+    return failed;
+  };
 
-    if (failed === 0) flights.push(flight);
-    if ((failed & ~ALTITUDE) === 0) {
-      counts.altitude[Math.min(BINS - 1, Math.max(0, Math.floor(altitude / ALTITUDE_BIN_FT)))]++;
-    }
-    if (region && (failed & ~REGION) === 0) add(counts.regions, region);
-    if ((failed & ~PHASE) === 0) add(counts.phases, phase);
-    if (operator && (failed & ~OPERATOR) === 0) add(counts.operators, operator);
-    if (type && (failed & ~TYPE) === 0) add(counts.types, type);
-    if (status && (failed & ~STATUS) === 0) add(counts.statuses, status);
-  }
-  return { flights, counts };
+  /** An aircraft that fails one filter still counts towards that filter's own group. */
+  const countAll = (): TrafficCounts => {
+    const counts: TrafficCounts = {
+      altitude: new Uint32Array(BINS),
+      regions: new Map(),
+      phases: new Map(),
+      operators: new Map(),
+      types: new Map(),
+      statuses: new Map(),
+    };
+    index.flights.forEach((flight, i) => {
+      const failed = failures(i);
+      if (failed < 0) return;
+      if ((failed & ~ALTITUDE) === 0) {
+        const bin = Math.floor(metersToFeet(flight.baroAltitude) / ALTITUDE_BIN_FT);
+        counts.altitude[Math.min(BINS - 1, Math.max(0, bin))]++;
+      }
+      if ((failed & ~REGION) === 0) add(counts.regions, index.regionOf(i));
+      if ((failed & ~PHASE) === 0) add(counts.phases, index.phase[i]);
+      if ((failed & ~OPERATOR) === 0) add(counts.operators, operatorCode(flight.callsign));
+      if ((failed & ~TYPE) === 0) add(counts.types, flight.detail?.aircraftType);
+      if ((failed & ~STATUS) === 0) add(counts.statuses, flight.detail?.status);
+    });
+    return counts;
+  };
+
+  let counts: TrafficCounts | null = null;
+  let byAddress: Map<string, Flight> | null = null;
+  return {
+    time: index.time,
+    flights: index.flights.filter((_, i) => failures(i) === 0),
+    total: index.flights.length,
+    loaded: index.loaded,
+    filters,
+    get counts() {
+      return (counts ??= countAll());
+    },
+    find: (icao24) => (byAddress ??= new Map(index.flights.map((flight) => [flight.icao24, flight]))).get(icao24) ?? null,
+  };
 }

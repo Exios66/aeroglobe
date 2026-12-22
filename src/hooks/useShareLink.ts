@@ -1,20 +1,42 @@
 import { useCallback, useEffect } from 'react';
 import { create } from 'zustand';
 import { useGlobeApi } from '../globe/globeApi';
-import { useFlightStore, useSettingsStore, useUiStore } from '../store';
+import { openingTime } from '../sim/insights';
+import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore } from '../store';
 import { decodeSharedView, encodeSharedView, type SharedView } from '../utils/shareLink';
 
 export type ShareResult = 'copied' | 'shared' | 'cancelled' | 'failed';
 
-/** The day a shared link asked for when it is no longer published, so the status line can say so. */
-export const useMissingDay = create<{ day: string | null }>(() => ({ day: null }));
+/** The first thing a shared link asked for that is not there, as the link has it. */
+export interface MissingFromLink {
+  part: 'day' | 'hour' | 'flight';
+  value: string;
+}
+
+/** Lets the status line say that a link shows something other than what was shared. */
+export const useMissingFromLink = create<{ missing: MissingFromLink | null }>(() => ({ missing: null }));
+
+/** The visitor has moved on from the link once another flight, hour or day is chosen. */
+function forgetMissing(): void {
+  if (useMissingFromLink.getState().missing) useMissingFromLink.setState({ missing: null });
+}
+useUiStore.subscribe((now, before) => {
+  if (now.selectedHour !== before.selectedHour || now.selectedDataDay !== before.selectedDataDay) forgetMissing();
+});
+useFlightStore.subscribe((now, before) => {
+  if (now.selectedFlightId !== null && now.selectedFlightId !== before.selectedFlightId) forgetMissing();
+});
+
+function reportMissing(part: MissingFromLink['part'], value: string | number): void {
+  if (!useMissingFromLink.getState().missing) useMissingFromLink.setState({ missing: { part, value: String(value) } });
+}
 
 /** Link to what is on screen now. */
 export function currentLink(): string {
   const ui = useUiStore.getState();
   const view = useGlobeApi.getState().api?.currentView();
   const hash = encodeSharedView({
-    day: ui.selectedDataDay ?? ui.dataDays[0]?.date,
+    day: useCatalogStore.getState().dayDate ?? undefined,
     hour: ui.loadedHour ?? undefined,
     time: ui.playbackTime?.getTime(),
     flight: useFlightStore.getState().selectedFlightId ?? undefined,
@@ -82,6 +104,7 @@ export function restoreSharedView(shared: SharedView): () => void {
   const showView = () => {
     const { flights, selectFlight } = useFlightStore.getState();
     if (shared.flight && flights.has(shared.flight)) selectFlight(shared.flight);
+    else if (shared.flight) reportMissing('flight', shared.flight);
     if (!shared.view) return;
     const { view } = shared;
     // Selecting a flight sends the camera to it; the sender's own framing comes after that.
@@ -103,25 +126,35 @@ export function restoreSharedView(shared: SharedView): () => void {
     showView();
   };
 
+  forgetMissing();
   useUiStore.getState().setIntroOpen(false);
   cancel = when(isLoaded, () => {
     const ui = useUiStore.getState();
-    const loadedDay = ui.selectedDataDay ?? ui.dataDays[0]?.date;
+    const loadedDay = useCatalogStore.getState().dayDate;
+    const requestedDay = ui.selectedDataDay ?? ui.dataDays[0]?.date;
     const day = shared.day && ui.dataDays.some(({ date }) => date === shared.day) ? shared.day : loadedDay;
     // A day that has since been replaced takes its hour and time with it.
     const sameRecording = !shared.day || day === shared.day;
-    useMissingDay.setState({ day: sameRecording ? null : shared.day ?? null });
+    if (!sameRecording) reportMissing('day', shared.day!);
     const hour = sameRecording ? shared.hour ?? null : null;
-    if (!sameRecording || (day === loadedDay && (hour === null || hour === ui.loadedHour))) {
+    if (!sameRecording || (day === loadedDay && day === requestedDay && (hour === null || hour === ui.loadedHour))) {
       if (sameRecording) showTime();
       else showView();
       return;
     }
     const before = useFlightStore.getState().fleet;
-    if (day && day !== loadedDay) ui.setSelectedDataDay(day);
+    if (day && day !== requestedDay) ui.setSelectedDataDay(day);
     ui.setSelectedHour(hour);
     if (shared.time !== undefined) ui.setPendingSeek({ time: new Date(shared.time), playing: false });
-    cancel = when(() => useFlightStore.getState().fleet !== before && useUiStore.getState().pendingSeek === null, showView);
+    cancel = when(() => useFlightStore.getState().fleet !== before && useUiStore.getState().pendingSeek === null, () => {
+      const { loadedHour, timeWindow, seek } = useUiStore.getState();
+      if (hour !== null && hour !== loadedHour) {
+        reportMissing('hour', hour);
+        // The time in the link belongs to the missing hour, so the one that is here opens as it would by itself.
+        if (timeWindow) seek(openingTime(timeWindow));
+      }
+      showView();
+    });
   });
 
   return () => {

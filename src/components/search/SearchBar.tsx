@@ -1,7 +1,8 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { useGlobeApi } from '../../globe/globeApi';
-import { useIsMobile } from '../../hooks/useMediaQuery';
+import { useOnePanel } from '../../hooks/useMediaQuery';
 import { useSearch } from '../../hooks/useSearch';
+import { useTraffic } from '../../hooks/useTraffic';
 import { flightsOfAirframe } from '../../services/flightHistory';
 import { exampleQueries, type AirportHit, type RouteHit } from '../../search/places';
 import { useCatalogStore, useFilterStore, useFlightStore, useSettingsStore, useUiStore } from '../../store';
@@ -49,9 +50,10 @@ export function SearchBar() {
   const applied = useFilterStore((state) => state.searchQuery);
   const setFilter = useFilterStore((state) => state.setFilter);
   const flights = useFlightStore((state) => state.flights);
+  const traffic = useTraffic();
   const catalog = useCatalogStore();
   const units = useSettingsStore((state) => state.settings.units);
-  const isMobile = useIsMobile();
+  const onePanel = useOnePanel();
   const examples = useMemo(
     () => (open ? exampleQueries(flights, catalog.records, catalog) : []),
     [open, flights, catalog],
@@ -75,7 +77,7 @@ export function SearchBar() {
     if (options.length) groups.push({ title, options });
   };
   const height = (icao24: string) => {
-    const flight = flights.get(icao24);
+    const flight = traffic.find(icao24);
     if (!flight) return undefined;
     return flight.onGround ? 'On the ground' : formatAltitude(flight.baroAltitude, units);
   };
@@ -87,8 +89,8 @@ export function SearchBar() {
     aside: result.route || height(result.icao24),
     choose: () => {
       chooseFlight(result);
-      // On phones the flight's card opens where a drawer would cover it.
-      if (isMobile) useUiStore.getState().setDrawer(null);
+      // The card needs the drawer’s place, even when this flight was the selected one already.
+      if (onePanel) useUiStore.getState().setDrawer(null);
       finish();
     },
   });
@@ -212,7 +214,6 @@ export function SearchBar() {
           placeholder="Search flights, routes, airports"
           value={query}
           onChange={(event) => change(event.target.value)}
-          onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}
           onKeyDown={onKeyDown}
           className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-ink focus-visible:outline-none placeholder:text-muted max-md:text-base"

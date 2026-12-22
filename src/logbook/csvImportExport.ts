@@ -9,19 +9,26 @@ export function toJson(entries: LogbookEntry[]): string {
   return JSON.stringify({ v: 1, entries }, null, 2);
 }
 
-/** Parses the JSON export; unknown shapes are rejected loudly rather than half-imported. */
-export function fromJson(json: string): LogbookEntry[] {
+/** What a file held: the flights that can be kept, and how many rows could not be. */
+export interface LogbookImport {
+  entries: LogbookEntry[];
+  skipped: number;
+}
+
+/** Parses the JSON export. Throws when the document as a whole is not one. */
+export function fromJson(json: string): LogbookImport {
   const body = JSON.parse(json) as { v: number; entries: unknown };
   if (!Array.isArray(body.entries) || typeof body.v !== 'number') {
     throw new Error('not a logbook export (expected { v, entries })');
   }
-  return body.entries.map((entry) => validateEntry(entry));
+  return readEntries(body.entries);
 }
 
 /**
  * CSV export (RFC 4180: CRLF rows, quoting only where required, never the header row).
  * Cells that could be misread as spreadsheet formulas (=, +, -, @) are neutralized with a
- * leading apostrophe so opening the export can never execute anything.
+ * leading apostrophe so opening the export can never execute anything. A cell that already has
+ * apostrophes there gains one too, so `fromCsv` can always take exactly one off.
  */
 export function toCsv(entries: LogbookEntry[]): string {
   const rows = entries.map((entry) => [
@@ -41,36 +48,25 @@ export function toCsv(entries: LogbookEntry[]): string {
 
 export function csvCell(value: string): string {
   let cell = value;
-  if (/^[=+@-]/.test(cell)) cell = `'${cell}`;
+  if (/^'*[=+@-]/.test(cell)) cell = `'${cell}`;
   return /["\r\n,]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 
 /**
  * Parses the CSV export with a full-file tokenizer so quoted cells may embed commas,
- * quotes, and newlines exactly as `toCsv` writes them.
+ * quotes, and newlines exactly as `toCsv` writes them. Blank rows are ignored. Throws when the
+ * header is not a logbook's.
  */
-export function fromCsv(csv: string): LogbookEntry[] {
-  const rows = parseCsvDocument(csv);
-  if (rows.length === 0) return [];
-  const [header, ...dataRows] = rows;
-  if (header.join(',') !== CSV_HEADER.split(',').join(',')) {
+export function fromCsv(csv: string): LogbookImport {
+  const [header = [], ...rows] = parseCsvDocument(csv).filter((cells) => cells.some((cell) => cell.trim()));
+  if (header.join(',') !== CSV_HEADER) {
     throw new Error(`not a logbook CSV (expected header "${CSV_HEADER}")`);
   }
-  return dataRows.map((cells) => {
-    const [id, date, flightNumber, depIcao, arrIcao, aircraftType, registration, seat, notes, linkedFlightId] = cells;
-    return validateEntry({
-      id,
-      date,
-      flightNumber,
-      depIcao: depIcao || null,
-      arrIcao: arrIcao || null,
-      aircraftType,
-      registration,
-      seat,
-      notes,
-      linkedFlightId,
-    });
-  });
+  return readEntries(rows.map((cells) => {
+    const [id, date, flightNumber, depIcao, arrIcao, aircraftType, registration, seat, notes, linkedFlightId] = cells
+      .map((cell) => cell.replace(/^'(?='*[=+@-])/, ''));
+    return { id, date, flightNumber, depIcao, arrIcao, aircraftType, registration, seat, notes, linkedFlightId };
+  }));
 }
 
 /**
@@ -150,34 +146,36 @@ export function isValidIsoDay(date: string): boolean {
     && parsed.getUTCDate() === Number(date.slice(8, 10));
 }
 
-/** Reduces to the spec §6.7 shape; incomplete rows are dropped, not invented. */
-function validateEntry(candidate: unknown): LogbookEntry {
-  if (typeof candidate !== 'object' || candidate === null) {
-    throw new Error('logbook entry is not an object');
-  }
-  const source = candidate as Partial<LogbookEntry>;
-  if (!source.date || !isValidIsoDay(source.date)) {
-    throw new Error(`logbook entry date must be a real ISO YYYY-MM-DD day (got ${JSON.stringify(source.date)})`);
-  }
-  return {
-    id: typeof source.id === 'string' && source.id
-      ? source.id
-      : `${source.date}-${(source.flightNumber ?? source.depIcao ?? 'entry').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-    date: source.date,
-    flightNumber: source.flightNumber || undefined,
-    depIcao: source.depIcao ?? null,
-    arrIcao: source.arrIcao ?? null,
-    aircraftType: source.aircraftType || undefined,
-    registration: source.registration || undefined,
-    seat: source.seat || undefined,
-    notes: source.notes || undefined,
-    linkedFlightId: source.linkedFlightId || undefined,
-  };
+function readEntries(candidates: unknown[]): LogbookImport {
+  const entries = candidates.map(readEntry).filter((entry) => entry !== null);
+  return { entries, skipped: candidates.length - entries.length };
 }
 
-/** A row valid enough to insert (real ISO date plus resolvable dep/arr). */
-export function isImportable(entry: LogbookEntry): boolean {
-  return isValidIsoDay(entry.date) && Boolean(entry.depIcao) && Boolean(entry.arrIcao);
+/** A field as text. Anything but text or a number is dropped, because the panel could not show it. */
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' || Number.isFinite(value) ? String(value) || undefined : undefined;
+}
+
+/** Reduces to the spec §6.7 shape, or null without a real date and both airports. */
+function readEntry(candidate: unknown): LogbookEntry | null {
+  const source = (candidate ?? {}) as Record<keyof LogbookEntry, unknown>;
+  const date = text(source.date);
+  const depIcao = text(source.depIcao);
+  const arrIcao = text(source.arrIcao);
+  if (!date || !isValidIsoDay(date) || !depIcao || !arrIcao) return null;
+  const flightNumber = text(source.flightNumber);
+  return {
+    id: text(source.id) ?? `${date}-${(flightNumber ?? depIcao).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    date,
+    flightNumber,
+    depIcao,
+    arrIcao,
+    aircraftType: text(source.aircraftType),
+    registration: text(source.registration),
+    seat: text(source.seat),
+    notes: text(source.notes),
+    linkedFlightId: text(source.linkedFlightId),
+  };
 }
 
 /** Distance helper for the panel; pairs are [lon, lat]. */

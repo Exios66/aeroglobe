@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { globeCredits, type GlobeCredit } from '../../globe/environment';
-import { useSettingsStore, useUiStore } from '../../store';
+import { usePublishedHeight } from '../../hooks/usePublishedHeight';
+import { useCatalogStore, useSettingsStore, useUiStore } from '../../store';
 
 const KNOWN_SITES: [RegExp, string][] = [
   [/opensky/i, 'https://opensky-network.org'],
@@ -24,18 +26,20 @@ function Credit({ label, href }: GlobeCredit) {
 
 /** Who made the data and the imagery on screen. Their licences require this to stay visible. */
 export function Credits() {
+  const ref = useRef<HTMLElement>(null);
+  usePublishedHeight(ref, '--credits-height');
   const settings = useSettingsStore((state) => state.settings);
   const days = useUiStore((state) => state.dataDays);
-  const selectedDay = useUiStore((state) => state.selectedDataDay);
+  const loadedDay = useCatalogStore((state) => state.dayDate);
   const zones = useUiStore((state) => state.tzOverlayOpen);
   const stats = useUiStore((state) => state.renderStats);
-  const attribution = (days.find(({ date }) => date === selectedDay) ?? days[0])?.attribution;
+  const attribution = days.find(({ date }) => date === loadedDay)?.attribution;
   const credits = [...globeCredits(settings), ...(zones ? [TIME_ZONES] : [])]
     .filter((credit, index, all) => all.findIndex(({ label }) => label === credit.label) === index);
   const site = KNOWN_SITES.find(([pattern]) => pattern.test(attribution ?? ''))?.[1];
 
   return (
-    <footer className="over-globe dock-credits pointer-events-none absolute z-10 flex justify-end max-md:justify-start">
+    <footer ref={ref} className="over-globe dock-credits pointer-events-none absolute z-10 flex justify-end max-md:justify-start">
       <div className="flex flex-wrap justify-end gap-x-4 gap-y-0.5 bg-space/75 px-4 py-1 text-[0.6875rem] leading-snug text-muted max-md:justify-start">
         {settings.showFps && stats && (
           <span className="figures text-ink">{`${Math.round(stats.fps)} fps, ${stats.tier} quality`}</span>

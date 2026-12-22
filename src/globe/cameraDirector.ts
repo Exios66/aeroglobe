@@ -30,7 +30,7 @@ export interface Insets {
 }
 
 const MIN_HEIGHT_M = 250;
-const MAX_HEIGHT_M = 40_000_000;
+const MAX_HEIGHT_M = 55_000_000;
 const GLOBE_RADIUS_M = 6_378_137;
 /** The lens every framing assumes: Cesium's default, across the longer side of the window. */
 const FIELD_OF_VIEW = 60 * DEG;
@@ -39,6 +39,8 @@ const FIELD_OF_VIEW = 60 * DEG;
 const GLOBE_FILL = 0.86;
 const GLOBE_FILL_TIGHT = 0.96;
 const TIGHT_PX = 360;
+/** The shorter side of the free area in a large window, as a share of the focal length. */
+const LARGE_ROOM = 0.62;
 const FOLLOW_VIEW_HEIGHT_M = 900_000;
 /** Seen from the aircraft, how high the camera stands in that view: about 44 degrees down at the camera. */
 const BEHIND_ELEVATION_DEG = 31;
@@ -56,33 +58,80 @@ const CHASE_ELEVATION_DEG = 13;
 const CHASE_LOOK_ABOVE_DEG = 5;
 const ORBIT_RANGE_LIMITS_M: [number, number] = [220, 70_000];
 
-/** The top bar over the globe, and the panels that open over its sides on wide windows, in CSS pixels. */
-const TOP_BAR_PX = 72;
-const TOP_BAR_PHONE_PX = 146;
-const DRAWER_PX = 352;
-const CARD_PX = 384;
-/** How far the opening title's text reaches in from the left; on phones, up from the bottom. */
+/** How far the opening title pushes the globe aside, at most. In a large window there is room to spare beyond it. */
 const INTRO_PX = 440;
-const INTRO_PHONE_SHARE = 0.44;
-/** The flight card on phones: a sheet over the lower part of the globe. */
-const cardSheetPx = () => Math.min(window.innerHeight * 0.36, 384);
-const PHONE_PX = 696;
+/** A line of text more or less at the top is not worth moving the whole globe for. */
+const REFRAME_PX = 24;
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
 
 /**
- * What the interface covers of the globe's canvas. The rail and dock lie beside it; an open drawer
- * or flight card lies over its sides (see `shell.css`), or over its lower part on phones.
+ * What the interface covers of the globe's canvas, measured from the panels that are open. The CSS
+ * alone decides where they go (see `shell.css`): a panel across the full width covers the foot of
+ * the canvas, and one down a side covers that side.
  */
 export function interfaceInsets(canvas: HTMLElement): Insets {
+  const insets = { left: 0, top: 0, right: 0, bottom: 0 };
   const shell = canvas.closest<HTMLElement>('.shell');
-  const wide = (canvas.clientWidth || 1368) >= PHONE_PX;
-  const intro = Boolean(shell?.querySelector('.intro'));
-  return {
-    left: !wide ? 0 : shell?.dataset.drawer ? DRAWER_PX : intro ? INTRO_PX : 0,
-    top: wide ? TOP_BAR_PX : TOP_BAR_PHONE_PX,
-    right: wide && shell?.dataset.card ? CARD_PX : 0,
-    bottom: wide ? 0 : shell?.dataset.card ? cardSheetPx() : intro ? canvas.clientHeight * INTRO_PHONE_SHARE : 0,
+  const area = shell?.querySelector<HTMLElement>('.globe-area');
+  if (!shell || !area) return insets;
+  const { offsetWidth: width, offsetHeight: height } = area;
+  // Offsets, unlike client rectangles, are not affected by the panels' entrance animations.
+  const boxOf = (element: HTMLElement | null): Box | null => {
+    if (!element?.offsetWidth) return null;
+    const left = element.offsetLeft - area.offsetLeft;
+    const top = element.offsetTop - area.offsetTop;
+    return { left, top, right: left + element.offsetWidth, bottom: top + element.offsetHeight };
   };
+  const find = (selector: string) => boxOf(shell.querySelector<HTMLElement>(selector));
+  const credits = find('.dock-credits');
+  // The credits stand on top of a sheet.
+  const above = ({ top }: Box) => height - Math.min(top, credits?.top ?? top);
+
+  const bar = shell.querySelector<HTMLElement>('.top-bar-grid');
+  insets.top = bar ? bar.offsetTop + bar.offsetHeight : 0;
+  const { drawer, card } = shell.dataset;
+  for (const panel of [drawer && find(`#drawer-${drawer}`), card && find('.flight-card')]) {
+    if (!panel) continue;
+    if (panel.right - panel.left >= width) insets.bottom = above(panel);
+    else if (panel.left <= 0) insets.left = panel.right;
+    else insets.right = width - panel.left;
+  }
+
+  const across = ({ left, right }: Insets) => width - left - right;
+  const upward = ({ top, bottom }: Insets) => height - top - bottom;
+  const room = (inset: Insets) => Math.min(across(inset), upward(inset));
+  let free = insets;
+  const words = find('.tour-panel') ?? introBox(shell, boxOf);
+  if (words) {
+    // Words in the lower left corner leave the space beside them and the space above; take the larger.
+    const beside = { ...insets, left: Math.max(insets.left, words.right) };
+    const over = { ...insets, bottom: above(words) };
+    free = room(beside) >= room(over) ? beside : over;
+  }
+  // The camera buttons and the credits only matter where the globe fills the room up to them.
+  const buttons = find('.view-controls');
+  if (buttons && across(free) < upward(free)) free = { ...free, right: Math.max(free.right, width - buttons.left) };
+  if (credits && room(free) < TIGHT_PX) free = { ...free, bottom: Math.max(free.bottom, height - credits.top) };
+  return free;
 }
+
+/** The opening title's words and buttons, without the shading around them. */
+function introBox(shell: HTMLElement, boxOf: (element: HTMLElement | null) => Box | null): Box | null {
+  const element = shell.querySelector<HTMLElement>('.intro');
+  const intro = boxOf(element);
+  const headline = element?.querySelector<HTMLElement>('h2');
+  if (!element || !intro || !headline) return null;
+  const across = [...element.children].map((child) => (child as HTMLElement).offsetLeft + (child as HTMLElement).offsetWidth);
+  return { ...intro, top: intro.top + headline.offsetTop, right: Math.min(INTRO_PX, intro.left + Math.max(...across)) };
+}
+
+const differ = (a: Insets, b: Insets) => (Object.keys(a) as (keyof Insets)[]).some((side) => Math.abs(a[side] - b[side]) >= REFRAME_PX);
 
 const smoother = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -107,8 +156,8 @@ export interface Stage {
 
 export function stageOf(width: number, height: number, inset: Insets): Stage {
   return {
-    width: Math.max(160, width - inset.left - inset.right),
-    height: Math.max(160, height - inset.top - inset.bottom),
+    width: Math.max(100, width - inset.left - inset.right),
+    height: Math.max(100, height - inset.top - inset.bottom),
     right: (inset.left - inset.right) / 2,
     above: (inset.bottom - inset.top) / 2,
     focal: focalLength(width, height),
@@ -210,6 +259,8 @@ interface Move {
   end: () => CameraPose | null;
   startedAt: number | null;
   seconds: number;
+  /** Holds the camera at the end while the end itself is still being adjusted. */
+  settled?: () => boolean;
   done?: () => void;
 }
 
@@ -241,6 +292,8 @@ export function createCameraDirector(
   let suspended = false;
   let target: Target | null = null;
   const chase = { heading: 0, bank: 0, range: CHASE_RANGE_M, wanted: CHASE_RANGE_M, yaw: 0, lift: 0, side: 0, rise: 0 };
+  /** Where the flight to an orbited aircraft ends. The buttons may still change it on the way. */
+  const orbit = { heading: 0, wantedHeading: 0, range: 1, wanted: 1 };
   const pointers = new Map<number, { x: number; y: number }>();
 
   let autoRotate = false;
@@ -250,7 +303,7 @@ export function createCameraDirector(
   /** True until the visitor or the interface first moves the camera. */
   let opening = true;
   /** The layout the whole-globe view was framed for, while that view is still showing. */
-  let framedFor: { size: string; insets: string } | null = null;
+  let framedFor: { size: string; insets: Insets } | null = null;
   let traffic: FleetState | null = null;
 
   controller.minimumZoomDistance = MIN_HEIGHT_M;
@@ -304,7 +357,7 @@ export function createCameraDirector(
     done?.();
   };
 
-  const travel = (end: () => CameraPose | null, options: { seconds?: number; shell?: number; done?: () => void } = {}) => {
+  const travel = (end: () => CameraPose | null, options: { shell?: number } & Partial<Pick<Move, 'seconds' | 'settled' | 'done'>> = {}) => {
     const to = end();
     if (!to) return;
     const frame = currentFrame();
@@ -317,7 +370,7 @@ export function createCameraDirector(
     const from = describe(frame, options.shell);
     const seconds = options.seconds ?? clamp(pathBetween(from, to).length * 0.75, MIN_MOVE_S, MAX_MOVE_S);
     entering = false;
-    move = { from, end, startedAt: null, seconds: reduced ? 0 : seconds, done: options.done };
+    move = { from, end, startedAt: null, seconds: reduced ? 0 : seconds, settled: options.settled, done: options.done };
     if (move.seconds <= 0) settleAtOnce();
     scene.requestRender();
   };
@@ -336,7 +389,7 @@ export function createCameraDirector(
     return compose(frameOver(...centre, wholeGlobeHeight(now), 0, -90), now);
   };
 
-  const layout = () => ({ size: size().join(), insets: Object.values(interfaceInsets(canvas)).join() });
+  const layout = () => ({ size: size().join(), insets: interfaceInsets(canvas) });
 
   /** Frames the whole globe, and keeps it framed as panels open and the window changes. */
   const frameGlobe = (centre?: [number, number], seconds?: number) => {
@@ -414,11 +467,15 @@ export function createCameraDirector(
       const view = describe(currentFrame(), shell);
       const near = Cartesian3.distance(camera.positionWC, now.position);
       const close = near < ORBIT_RANGE_LIMITS_M[1];
-      const range = clamp(near, ...ORBIT_RANGE_LIMITS_M);
+      orbit.range = orbit.wanted = clamp(near, ...ORBIT_RANGE_LIMITS_M);
       // From afar, stand off to one side: from straight behind, the path hides behind the aircraft.
-      const heading = close ? view.heading : now.heading + 48;
+      orbit.heading = orbit.wantedHeading = close ? view.heading : now.heading + 48;
       const pitch = close ? clamp(view.pitch, -70, -8) : -17;
-      travel(() => orbitPose(latest(), heading, pitch, range), { shell, done: lockOrbit });
+      travel(() => orbitPose(latest(), orbit.heading, pitch, orbit.range), {
+        shell,
+        settled: () => Math.abs(orbit.wanted / orbit.range - 1) < 0.005 && Math.abs(headingDelta(orbit.heading, orbit.wantedHeading)) < 0.1,
+        done: lockOrbit,
+      });
     }
     entering = !locked;
   };
@@ -440,12 +497,16 @@ export function createCameraDirector(
     scene.requestRender();
   };
 
+  const easeRange = (lens: { range: number; wanted: number }, dt: number) => {
+    lens.range *= Math.exp(Math.log(lens.wanted / lens.range) * damping(dt, 0.18));
+  };
+
   /** Returns true once the smoothing has run its course. */
   const holdChase = (at: Target, dt: number): boolean => {
     const turnLeft = headingDelta(chase.heading, at.heading);
     chase.heading += turnLeft * damping(dt, 0.7);
     chase.bank += (at.bank - chase.bank) * damping(dt, 0.9);
-    chase.range *= Math.exp(Math.log(chase.wanted / chase.range) * damping(dt, 0.18));
+    easeRange(chase, dt);
     const { side, rise } = uncovered();
     const shift = Math.abs(side - chase.side) + Math.abs(rise - chase.rise);
     chase.side += (side - chase.side) * damping(dt, 0.4);
@@ -479,6 +540,8 @@ export function createCameraDirector(
       enterFollow(latest);
     } else if (entering) {
       chase.heading = latest.heading;
+      orbit.heading += headingDelta(orbit.heading, orbit.wantedHeading) * damping(dt, 0.4);
+      easeRange(mode === 'chase' ? chase : orbit, dt);
     } else if (mode === 'orbit') {
       if (moved) holdOrbit(latest);
     } else if (moved || !settled) {
@@ -491,7 +554,7 @@ export function createCameraDirector(
     if (!move) return;
     move.startedAt ??= now;
     const t = move.seconds > 0 ? (now - move.startedAt) / 1000 / move.seconds : 1;
-    if (t >= 1 || reduced) {
+    if (reduced || (t >= 1 && (move.settled?.() ?? true))) {
       settleAtOnce();
       return;
     }
@@ -500,7 +563,7 @@ export function createCameraDirector(
       move = null;
       return;
     }
-    applyFrame(frameOf(pathBetween(move.from, to).at(smoother(t))));
+    applyFrame(frameOf(pathBetween(move.from, to).at(smoother(Math.min(1, t)))));
   };
 
   const advanceTurn = (now: number) => {
@@ -542,7 +605,7 @@ export function createCameraDirector(
     zoomingTo = null;
   };
 
-  const chasing = () => mode === 'chase' && locked;
+  const chasing = () => mode === 'chase' && (locked || entering);
   const disturb = () => {
     settled = false;
     scene.requestRender();
@@ -600,6 +663,12 @@ export function createCameraDirector(
         view.longitude, view.latitude, clamp(view.height, MIN_HEIGHT_M, MAX_HEIGHT_M), view.heading ?? 0, view.pitch ?? -90,
       ), seconds);
     },
+    flyOver({ longitude, latitude, height }) {
+      const now = stage();
+      const room = Math.min(now.width, now.height) / now.focal;
+      const higher = clamp(height * Math.max(1, LARGE_ROOM / room), MIN_HEIGHT_M, MAX_HEIGHT_M);
+      goTo(compose(frameOver(longitude, latitude, higher, 0, -90), now));
+    },
     flyToFlight(icao24) {
       if (!locate(icao24)) return;
       const now = stage();
@@ -619,11 +688,15 @@ export function createCameraDirector(
     },
     home: () => frameGlobe(),
     northUp() {
+      if (entering && mode === 'orbit') {
+        orbit.wantedHeading = 0;
+        return;
+      }
       const frame = currentFrame();
       const heading = poseOf(frame, 0).heading;
       const degrees = headingDelta(heading, 0);
       if (Math.abs(degrees) < 0.05 || (mode === 'chase' && !suspended)) return;
-      if (mode === 'orbit' && locked && !suspended) {
+      if (mode === 'orbit' && locked) {
         // Circle to the south side, so the aircraft stays centred.
         const local = Matrix3.multiplyByVector(Matrix3.fromRotationZ(-degrees * DEG), camera.position, new Cartesian3());
         camera.lookAtTransform(Matrix4.clone(camera.transform), local);
@@ -641,12 +714,16 @@ export function createCameraDirector(
     },
     zoom(factor) {
       if (!(factor > 0)) return;
-      if (chasing() && !suspended) {
+      if (entering && mode === 'orbit') {
+        orbit.wanted = clamp(orbit.wanted * factor, ...ORBIT_RANGE_LIMITS_M);
+        return;
+      }
+      if (chasing()) {
         chase.wanted = clamp(chase.wanted * factor, ...CHASE_RANGE_LIMITS_M);
         disturb();
         return;
       }
-      if (mode === 'orbit' && locked && !suspended) {
+      if (mode === 'orbit' && locked) {
         const range = Cartesian3.magnitude(camera.position);
         const next = clamp(range * factor, controller.minimumZoomDistance, MAX_HEIGHT_M);
         camera.lookAtTransform(
@@ -667,7 +744,6 @@ export function createCameraDirector(
         const here = poseOf(frame, distance);
         pose = { ...here, range: (here.range * next) / Math.max(1, height) };
       }
-      if (mode !== 'free') suspended = true;
       travel(() => pose, { seconds: 0.45 });
       zoomingTo = move ? pose : null;
     },
@@ -726,7 +802,7 @@ export function createCameraDirector(
       if (framedFor && !move) {
         const { size: sized, insets } = layout();
         if (framedFor.size !== sized) frameGlobe(placeBelow(), 0);
-        else if (framedFor.insets !== insets) frameGlobe(placeBelow(), 0.9);
+        else if (differ(framedFor.insets, insets)) frameGlobe(placeBelow(), 0.9);
       }
 
       if (mode !== 'free' && !suspended && traffic) follow(traffic, state !== null, dt);

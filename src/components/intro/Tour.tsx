@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { useGlobeApi } from '../../globe/globeApi';
+import { usePublishedHeight } from '../../hooks/usePublishedHeight';
 import { openingTime } from '../../sim/insights';
 import { useFlightStore, useSettingsStore, useUiStore } from '../../store';
 import type { PlaybackSpeed } from '../../utils/playback';
@@ -105,18 +106,14 @@ function TourPanel({ step }: { step: number }) {
     setFollowMode('free');
     // The globe releases a followed aircraft in response to the lines above; move the camera after.
     const timer = window.setTimeout(() => {
-      if (view) api?.flyTo(view);
+      if (view) api?.flyOver(view);
       else api?.home();
     });
     return () => window.clearTimeout(timer);
   }, [api, ready, flight, view]);
 
   // Lets the credits sit just above the caption on phones, however long it is.
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    root.style.setProperty('--tour-height', `${panelRef.current?.offsetHeight ?? 0}px`);
-    return () => { root.style.removeProperty('--tour-height'); };
-  }, [stop]);
+  usePublishedHeight(panelRef, '--tour-height');
 
   const aboutTime = stop?.id === 'time';
   useEffect(() => {
@@ -148,17 +145,17 @@ function TourPanel({ step }: { step: number }) {
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
-      className="tour-panel surface absolute z-[26] w-[var(--tour)] border-r border-t border-line/15 p-5 max-md:w-auto max-md:border-r-0 max-md:p-4"
+      className="tour-panel surface border-line/15"
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="tour-head flex items-start justify-between gap-3">
         <p className="figures text-xs text-muted">{`Step ${index + 1} of ${stops.length}`}</p>
         <IconButton icon="close" label="Close tour" className="-mr-2 -mt-3" onClick={() => setTourStep(null)} />
       </div>
       <div aria-live="polite">
-        <h2 ref={headingRef} id={titleId} tabIndex={-1} className="display text-balance text-xl !outline-none">{stop.title}</h2>
+        <h2 ref={headingRef} id={titleId} tabIndex={-1} className="tour-title display text-balance text-xl !outline-none">{stop.title}</h2>
         <p className="mt-2 text-ink/80">{stop.body}</p>
       </div>
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="tour-actions">
         {index > 0 && <Button onClick={() => go(index - 1)}>Back</Button>}
         <Button ref={nextRef} variant="primary" onClick={() => go(index + 1)}>{last ? 'Finish' : 'Next'}</Button>
       </div>

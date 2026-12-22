@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { Fleet } from '../../src/sim/fleet';
 import type { AirlineRow, AirportRow } from '../../src/services/staticData';
 import { useCatalogStore } from '../../src/store/catalogStore';
 import { activeFilterCount, trafficView, useFilterStore } from '../../src/store/filterStore';
@@ -86,10 +87,57 @@ describe('filterStore', () => {
 
   it('counts each group without its own filter', () => {
     filter({ airlines: ['DAL'], phases: ['ground'] });
-    const { counts } = trafficView(flights, useFilterStore.getState(), useCatalogStore.getState());
+    const { counts } = trafficView(flights, useFilterStore.getState(), useCatalogStore.getState(), { fleet: null, project: false, time: null });
     expect(counts.operators).toEqual(new Map([['DAL', 1]]));
     expect(counts.phases).toEqual(new Map([['cruise', 1], ['ground', 1]]));
     expect(counts.altitude.reduce((total, count) => total + count, 0)).toBe(1);
+  });
+
+  describe('at the clock’s time', () => {
+    // Climbs out for ten minutes, then cruises for fifty: at the end of the hour it is level.
+    const climber = flight('bbb001', 'DAL1', {
+      baroAltitude: 10_000,
+      track: [
+        { longitude: 0, latitude: 0, altitude: 0, timestamp: 0 },
+        { longitude: 1, latitude: 0, altitude: 10_000, timestamp: 600 },
+        { longitude: 6, latitude: 0, altitude: 10_000, timestamp: 3600 },
+      ],
+    });
+    const early = flight('bbb002', 'DAL2', { track: track(5000, 5000), lastContact: 60 });
+    const map = new Map([climber, early].map((entry) => [entry.icao24, entry]));
+    const fleet = new Fleet([...map.values()]);
+    const at = (seconds: number | null, project = false) => trafficView(
+      map, useFilterStore.getState(), useCatalogStore.getState(), { fleet, project, time: seconds === null ? null : seconds * 1000 },
+    );
+
+    it('counts and filters each aircraft as it is then, not as the hour left it', () => {
+      expect(at(300).counts.phases).toEqual(new Map([['climb', 1]]));
+      expect(at(300).flights[0]).toMatchObject({ icao24: 'bbb001', onGround: false });
+      expect(at(300).flights[0].baroAltitude).toBeCloseTo(5000);
+      filter({ phases: ['cruise'] });
+      expect(at(300).flights).toHaveLength(0);
+      expect(at(1800).flights).toHaveLength(1);
+    });
+
+    it('leaves out aircraft that are not on the globe then, and says how many there are in all', () => {
+      expect(at(30)).toMatchObject({ total: 2, time: 30_000 });
+      expect(at(1800)).toMatchObject({ total: 1 });
+      expect(at(1800).loaded.size).toBe(2);
+      expect(at(1800).find('bbb002')).toBeNull();
+      filter({ phases: ['ground'] });
+      expect(at(1800).find('bbb001')?.icao24).toBe('bbb001');
+    });
+
+    it('does not disturb the frame the globe is drawing', () => {
+      const frame = fleet.evaluate(1800, { project: false, horizonS: 3600, tailS: 0 });
+      const before = [...frame.position, ...frame.source];
+      expect(at(300).counts.altitude).toHaveLength(45);
+      expect([...frame.position, ...frame.source]).toEqual(before);
+    });
+
+    it('falls back on the last reports while there is no clock', () => {
+      expect(at(null)).toMatchObject({ total: 2, time: null });
+    });
   });
 
   it('reuses the last result until something relevant changes', () => {

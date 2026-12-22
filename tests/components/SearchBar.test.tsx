@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SearchBar } from '../../src/components/search/SearchBar';
 import { useGlobeApi, type GlobeApi } from '../../src/globe/globeApi';
+import { useShortcuts } from '../../src/hooks/useShortcuts';
 import type { AirlineRow, AirportRow, FlightRecord } from '../../src/services/staticData';
 import { useCatalogStore, useFilterStore, useFlightStore, useUiStore } from '../../src/store';
 
@@ -69,6 +70,28 @@ describe('SearchBar', () => {
     expect(useFlightStore.getState().selectedFlightId).toBe('abc124');
   });
 
+  it('gives heights and counts for the clock’s time', async () => {
+    useFlightStore.getState().setFlights([
+      {
+        ...aircraft('abc123', 'UAL12'),
+        track: [
+          { longitude: 0, latitude: 0, altitude: 3048, timestamp: 1000 },
+          { longitude: 1, latitude: 0, altitude: 3048, timestamp: 1600 },
+          { longitude: 2, latitude: 0, altitude: 10_668, timestamp: 2200 },
+        ],
+      },
+      aircraft('abc124', 'UAL13'),
+      { ...aircraft('abc126', 'UAL14'), lastContact: 1300 },
+    ]);
+    act(() => useUiStore.getState().seek(1_300_000));
+    const { user, input } = setup();
+    await user.type(input, 'united');
+    expect(await screen.findByRole('option', { name: /Show only these 2 aircraft/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /UAL12/ })).toHaveTextContent('10,000 ft');
+    expect(screen.getByRole('option', { name: /UAL13/ })).not.toHaveTextContent('ft');
+    act(() => useUiStore.setState({ playbackTime: null, seekRequest: null }));
+  });
+
   it('reaches a flight outside the loaded hour by moving the clock', async () => {
     const { user, input } = setup();
     await user.type(input, 'UAL99');
@@ -102,6 +125,21 @@ describe('SearchBar', () => {
     const [example] = within(screen.getByRole('group', { name: 'Try one of these' })).getAllByRole('option');
     await user.click(example);
     expect(await screen.findByRole('group', { name: 'Flights' })).toBeInTheDocument();
+  });
+
+  it('opens for "/" but not for focus that only comes back to the field', async () => {
+    renderHook(() => useShortcuts());
+    const { user, input } = setup();
+    act(() => input.focus());
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard('{ArrowDown}');
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    act(() => input.blur());
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard('/');
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveValue('');
   });
 
   it('closes the list on Escape first, then clears the text', async () => {

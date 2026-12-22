@@ -21,10 +21,16 @@ describe('stepGovernor', () => {
     expect(run(initialGovernor('high'), 12, fps).tier).toBe('low');
   });
 
-  it('stops stepping down when a step made no difference', () => {
-    const state = run(initialGovernor('high'), 60, 30);
-    expect(state.tier).toBe('balanced');
-    expect(state.held).toBe(true);
+  it.each(['high', 'balanced'] as const)('gives %s back when stepping down made no difference, and stays there', (tier) => {
+    const state = run(initialGovernor(tier), 10, 30);
+    expect(state).toMatchObject({ tier, held: true });
+    expect(run(state, 120, 30).tier).toBe(tier);
+    expect(run(state, 120, 60).tier).toBe(tier);
+  });
+
+  it('still settles on low when only the first step helps', () => {
+    const fps = (tier: QualityTier) => ({ high: 12, balanced: 20, low: 32 })[tier];
+    expect(run(initialGovernor('high'), 120, fps).tier).toBe('low');
   });
 
   it('steps up only after long headroom', () => {

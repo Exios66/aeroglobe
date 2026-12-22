@@ -1,13 +1,13 @@
-import { useTraffic } from '../../hooks/useVisibleFlights';
+import { useTraffic } from '../../hooks/useTraffic';
 import { PHASE_LABELS, type FlightPhase } from '../../sim/phase';
-import { useCatalogStore, useFilterStore, useFlightStore, useSettingsStore } from '../../store';
+import { useCatalogStore, useFilterStore, useSettingsStore } from '../../store';
 import { activeFilterCount } from '../../store/filterStore';
 import { ALTITUDE_MAX_FT } from '../../theme/altitude';
 import type { RegionCode } from '../../types/filters';
 import { DEFAULT_ALTITUDE_RANGE, REGION_LABELS, STATUS_OPTIONS } from '../../utils/constants';
 import { formatFlightCount } from '../../utils/format';
 import { Button } from '../ui/Button';
-import { Drawer } from '../ui/Drawer';
+import { Drawer, focusDrawerHeading } from '../ui/Drawer';
 import { Icon } from '../ui/Icon';
 import { AltitudeFilter, describeAltitudeRange } from './AltitudeFilter';
 import { FacetList } from './FacetList';
@@ -23,10 +23,9 @@ const sum = (counts: Map<unknown, number>) => Array.from(counts.values()).reduce
 export function FilterPanel() {
   const filters = useFilterStore();
   const { setFilter, resetFilters } = filters;
-  const loaded = useFlightStore((state) => state.flights.size);
   const airlines = useCatalogStore((state) => state.airlines);
   const units = useSettingsStore((state) => state.settings.units);
-  const { flights, counts } = useTraffic();
+  const { flights, total, counts } = useTraffic();
   const active = activeFilterCount(filters);
 
   const [low, high] = filters.altitudeRange;
@@ -71,8 +70,8 @@ export function FilterPanel() {
       id="filters"
       title="Filters"
       summary={active
-        ? `${flights.length.toLocaleString('en-US')} of ${formatFlightCount(loaded)} shown`
-        : `All ${formatFlightCount(loaded)} shown`}
+        ? `${flights.length.toLocaleString('en-US')} of ${formatFlightCount(total)} shown`
+        : `All ${formatFlightCount(total)} shown`}
     >
       {chips.length > 0 && (
         <div className="mb-5 flex flex-wrap items-center gap-1.5">
@@ -81,14 +80,20 @@ export function FilterPanel() {
               key={key}
               type="button"
               aria-label={`Remove filter: ${label}`}
-              onClick={clear}
+              onClick={() => {
+                clear();
+                focusDrawerHeading('filters');
+              }}
               className="flex min-h-8 max-w-full items-center gap-1 rounded-control bg-accent/15 pl-2.5 pr-1.5 text-[0.8125rem] transition hover:bg-accent/25"
             >
               <span className="truncate">{label}</span>
               <Icon name="close" size={14} className="shrink-0" />
             </button>
           ))}
-          <Button variant="plain" className="min-h-8 px-2 text-ink underline decoration-line/40 underline-offset-4" onClick={resetFilters}>
+          <Button variant="plain" className="min-h-8 px-2 text-ink underline decoration-line/40 underline-offset-4" onClick={() => {
+            resetFilters();
+            focusDrawerHeading('filters');
+          }}>
             Clear all
           </Button>
         </div>

@@ -50,7 +50,7 @@ export interface GovernorState {
   settleS: number;
   /** Frame rate just before the last step down, until the effect of that step is known. */
   fpsBeforeDrop: number | null;
-  /** Set once a step down made no difference: the limit is elsewhere, so quality is left alone. */
+  /** Set once a step down made no difference and was undone: the limit is elsewhere, so quality is left alone. */
   held: boolean;
 }
 
@@ -60,13 +60,18 @@ export function initialGovernor(tier: QualityTier): GovernorState {
 
 /**
  * Decides the tier after `seconds` of uninterrupted rendering at `fps`. Slowness has to last a
- * little and headroom a lot, and a tier is never retried after failing, so it cannot oscillate.
+ * little and headroom a lot, and a tier that was too slow is never retried, so it cannot oscillate.
+ * A step down that gains nothing, as on a browser held to 30 frames a second, is taken back for good.
  */
 export function stepGovernor(state: GovernorState, fps: number, seconds: number): GovernorState {
   if (state.settleS > 0) return { ...state, settleS: Math.max(0, state.settleS - seconds) };
   let next = state;
   if (state.fpsBeforeDrop !== null) {
-    next = { ...state, fpsBeforeDrop: null, held: fps < SLOW_FPS && fps < state.fpsBeforeDrop * WORTHWHILE };
+    if (fps < SLOW_FPS && fps < state.fpsBeforeDrop * WORTHWHILE) {
+      const before = LADDER[LADDER.indexOf(state.tier) + 1];
+      return { ...initialGovernor(before), ceiling: before, held: true };
+    }
+    next = { ...state, fpsBeforeDrop: null };
   }
   const rung = LADDER.indexOf(next.tier);
   if (fps < SLOW_FPS) {

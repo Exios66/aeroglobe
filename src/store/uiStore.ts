@@ -12,6 +12,9 @@ interface UiStoreState {
   drawer: DrawerId | null;
   setDrawer: (value: DrawerId | null) => void;
   toggleDrawer: (value: DrawerId) => void;
+  /** There is no globe, so nothing can move the clock forward or show a guided view. */
+  globeFailed: boolean;
+  setGlobeFailed: () => void;
   /** The opening title over the globe; false once the visitor starts exploring. */
   introOpen: boolean;
   setIntroOpen: (value: boolean) => void;
@@ -29,6 +32,7 @@ interface UiStoreState {
   followMode: FollowMode;
   setFollowMode: (value: FollowMode) => void;
   playbackPlaying: boolean;
+  /** Stays off without a globe, whose frames drive the clock. */
   setPlaybackPlaying: (value: boolean) => void;
   playbackSpeed: PlaybackSpeed;
   /** Sets playback speed in recorded seconds per real second. */
@@ -61,6 +65,9 @@ export const useUiStore = create<UiStoreState>((set) => ({
   drawer: null,
   setDrawer: (drawer) => set({ drawer }),
   toggleDrawer: (drawer) => set((state) => ({ drawer: state.drawer === drawer ? null : drawer })),
+  globeFailed: false,
+  // The title would cover the message that explains the missing globe.
+  setGlobeFailed: () => set({ globeFailed: true, introOpen: false, tourStep: null, playbackPlaying: false }),
   introOpen: true,
   setIntroOpen: (introOpen) => set({ introOpen }),
   tourStep: null,
@@ -74,7 +81,7 @@ export const useUiStore = create<UiStoreState>((set) => ({
   followMode: 'free',
   setFollowMode: (followMode) => set({ followMode }),
   playbackPlaying: false,
-  setPlaybackPlaying: (playbackPlaying) => set({ playbackPlaying }),
+  setPlaybackPlaying: (playing) => set((state) => ({ playbackPlaying: playing && !state.globeFailed })),
   playbackSpeed: DEFAULT_PLAYBACK_SPEED,
   setPlaybackSpeed: (playbackSpeed) => set({ playbackSpeed }),
   dataDays: [],
@@ -86,10 +93,10 @@ export const useUiStore = create<UiStoreState>((set) => ({
   selectedHour: null,
   setSelectedHour: (selectedHour) => set({ selectedHour, playbackPlaying: false }),
   selectedDataDay: null,
+  // The clock keeps the time of the day on the globe until the new one has loaded.
   setSelectedDataDay: (selectedDataDay) => set({
     selectedDataDay,
     selectedHour: null,
-    playbackTime: null,
     playbackPlaying: false,
     pendingSeek: null,
   }),

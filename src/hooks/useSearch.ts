@@ -12,6 +12,7 @@ import { useCatalogStore, useFlightStore } from '../store';
 import type { Flight, FlightSearchResult } from '../types/flight';
 import { SEARCH_DEBOUNCE_MS } from '../utils/constants';
 import { useDebouncedValue } from './useDebouncedValue';
+import { useTraffic } from './useTraffic';
 
 const MAX_FLIGHTS = 7;
 const MAX_AT_AIRPORT = 6;
@@ -34,21 +35,21 @@ function describeFlight(flight: Flight, { airlines }: Reference): FlightSearchRe
   };
 }
 
-/** The best few loaded aircraft for a query, and how many match in all. */
-function searchLoaded(query: string, flights: Map<string, Flight>, reference: Reference): { best: Flight[]; total: number } {
+/** The best few loaded aircraft for a query, and the addresses of all that match. */
+function searchLoaded(query: string, flights: Map<string, Flight>, reference: Reference): { best: Flight[]; matching: string[] } {
   const matches = compileQuery(query, reference);
   const ranks: Flight[][] = [];
-  let total = 0;
+  const matching: string[] = [];
   if (matches) {
     for (const flight of flights.values()) {
       const rank = matches(flight);
       if (rank < 0) continue;
-      total++;
+      matching.push(flight.icao24);
       const group = (ranks[rank] ??= []);
       if (group.length < MAX_FLIGHTS) group.push(flight);
     }
   }
-  return { best: ranks.flat().slice(0, MAX_FLIGHTS), total };
+  return { best: ranks.flat().slice(0, MAX_FLIGHTS), matching };
 }
 
 /**
@@ -73,6 +74,12 @@ export function useSearch(query: string, airport: string | null = null) {
   });
 
   const loaded = useMemo(() => searchLoaded(text, flights, { airlines, airports }), [text, flights, airlines, airports]);
+
+  const traffic = useTraffic();
+  const total = useMemo(
+    () => loaded.matching.reduce((count, icao24) => count + Number(traffic.find(icao24) !== null), 0),
+    [loaded, traffic],
+  );
 
   const results = useMemo<FlightSearchResult[]>(() => {
     if (useApi) return api.data?.results ?? [];
@@ -129,8 +136,8 @@ export function useSearch(query: string, airport: string | null = null) {
     airports: airportHits,
     /** Traffic at the chosen airport. */
     airportGroups,
-    /** Loaded aircraft that "Show only matches" would keep. */
-    total: hasQuery ? loaded.total : 0,
+    /** Aircraft on the globe that "Show only matches" would keep. */
+    total: hasQuery ? total : 0,
     /** A near spelling, when nothing matched. */
     suggestion,
     source: useApi ? api.data?.source ?? null : 'snapshot',

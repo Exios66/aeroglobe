@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Rail } from '../../src/components/layout/Rail';
 import { useGlobeApi, type GlobeApi } from '../../src/globe/globeApi';
 import { useShortcuts } from '../../src/hooks/useShortcuts';
-import { useFilterStore, useFlightStore, useUiStore } from '../../src/store';
+import { useCatalogStore, useFilterStore, useFlightStore, useUiStore } from '../../src/store';
 
 const initial = useUiStore.getState();
 
@@ -50,13 +50,20 @@ describe('Rail', () => {
     expect(useUiStore.getState().drawer).toBe('traffic');
   });
 
+  it('has no tour without a globe', () => {
+    useUiStore.getState().setGlobeFailed();
+    render(<Rail />);
+    expect(screen.getByRole('button', { name: 'Tour' })).toBeDisabled();
+  });
+
   it('copies a link to the current moment and view, and confirms it', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     useGlobeApi.getState().setApi({
       currentView: () => ({ longitude: 10, latitude: 50, height: 1_000_000, heading: -90, pitch: -90 }),
     } as GlobeApi);
-    useUiStore.setState({ dataDays: [{ date: '2026-11-08', source: 'opensky' }], loadedHour: 18, playbackTime: new Date(1_794_164_313_000) });
+    useCatalogStore.setState({ dayDate: '2026-11-08' });
+    useUiStore.setState({ loadedHour: 18, playbackTime: new Date(1_794_164_313_000) });
     useFlightStore.setState({ selectedFlightId: 'a97c49' });
     render(<Rail />);
     await act(async () => fireEvent.click(screen.getByTitle(/Copy a link/)));

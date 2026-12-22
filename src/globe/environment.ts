@@ -59,6 +59,18 @@ export const PLAIN: LayerLook = { brightness: 1, contrast: 1, saturation: 1, hue
 /** Lamps are lifted by this, since the globe shader draws the night side at 30% and tints it. */
 const LAMP_LIFT = 4.8;
 
+/** Lamps show in full from the first height up, and at the least strength from the second down. */
+const LAMPS_FULL_FROM_M = 1_500_000;
+const LAMPS_FAINT_BELOW_M = 100_000;
+const LAMPS_FAINT = 0.1;
+
+/** Strength of the city lights. Low over a city their pictures blur into a wash that hides the traffic. */
+export function lampStrength(cameraHeightM: number): number {
+  const rise = Math.log(Math.max(1, cameraHeightM) / LAMPS_FAINT_BELOW_M) / Math.log(LAMPS_FULL_FROM_M / LAMPS_FAINT_BELOW_M);
+  const t = Math.min(1, Math.max(0, rise));
+  return LAMPS_FAINT + (1 - LAMPS_FAINT) * t * t * (3 - 2 * t);
+}
+
 /** Colour of space, matching `--space` in index.css. */
 const SPACE: Record<Theme, string> = { night: '#05081a', day: '#d6e2f5' };
 
@@ -88,18 +100,20 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
   float sun = dot(up, czm_sunDirectionEC);
 
   float night = 1.0 - smoothstep(-0.12, 0.16, sun);
-  float edge = pow(1.0 - max(dot(up, eye), 0.0), 3.0);
+  float edge = pow(clamp(1.0 - dot(up, eye), 0.0, 1.0), 3.0);
 
   vec4 result = vec4(shade.rgb, shade.a * (1.0 - smoothstep(-0.26, 0.03, sun)));
   result = over(vec4(0.13, 0.17, 0.5, 0.26 * night * light), result);
 
-  float dusk = exp(-pow((sun - 0.07) / 0.09, 2.0)) * (0.06 + 0.42 * edge) * light;
+  // Multiplied out, because pow() is undefined for the negative values found all over the night side.
+  float low = (sun - 0.07) / 0.09;
+  float dusk = exp(-low * low) * (0.06 + 0.42 * edge) * light;
   result = over(vec4(mix(vec3(0.6, 0.26, 0.62), vec3(1.0, 0.54, 0.32), smoothstep(0.0, 0.14, sun)), dusk), result);
   result = over(vec4(rim.rgb, rim.a * edge * mix(1.0, night, light)), result);
 
   if (light > 0.0 && sun > 0.0) {
     vec3 place = normalize((czm_inverseView * vec4(up, 0.0)).xyz);
-    vec2 st = vec2(atan(place.y, place.x) / czm_twoPi + 0.5, asin(place.z) / czm_pi + 0.5);
+    vec2 st = vec2(atan(place.y, place.x) / czm_twoPi + 0.5, asin(clamp(place.z, -1.0, 1.0)) / czm_pi + 0.5);
     float mirror = max(dot(up, normalize(eye + czm_sunDirectionEC)), 0.0);
     float glint = (0.34 * pow(mirror, 160.0) + 0.08 * pow(mirror, 18.0)) * texture(water, st).r * smoothstep(0.0, 0.15, sun);
     result = over(vec4(mix(vec3(1.0, 0.66, 0.42), vec3(0.8, 0.9, 1.0), smoothstep(0.05, 0.5, sun)), glint * light), result);
@@ -332,6 +346,16 @@ export function createEnvironment(viewer: Viewer): Environment {
     if (!destroyed) scene.requestRender();
   };
 
+  /** Cesium reads the strength as it draws, so following the camera asks for no frames of its own. */
+  const dimLamps = () => {
+    const nightAlpha = lampStrength(viewer.camera.positionCartographic.height);
+    for (const slot of ['night', 'nightDetail'] as const) {
+      const layer = placed.get(slot);
+      if (layer) layer.nightAlpha = nightAlpha;
+    }
+  };
+  const stopDimming = scene.preRender.addEventListener(dimLamps);
+
   const pictures = new Map<'day' | 'night', ImageBitmap>();
   const loading = new Set<string>();
   const askPicture = (name: 'day' | 'night') => {
@@ -480,6 +504,7 @@ export function createEnvironment(viewer: Viewer): Environment {
     const lift = settings.atmosphere && satellite ? 1 : 1.5;
     for (const slot of ['day', 'dayDetail'] as const) style(slot, { ...PLAIN, brightness: lift });
     for (const slot of ['night', 'nightDetail'] as const) style(slot, { ...PLAIN, brightness: LAMP_LIFT, dayAlpha: 0 });
+    dimLamps();
     for (const slot of ['lines', 'graticule'] as const) style(slot, lit ? LIT_OVERLAY : PLAIN);
     return { lit, chart };
   };
@@ -525,10 +550,10 @@ export function createEnvironment(viewer: Viewer): Environment {
     // Air over the ground would tint the flat colours of a drawn map.
     globe.showGroundAtmosphere = settings.atmosphere && settings.globeStyle === 'satellite' && !chart;
     // Reversed on purpose. The shader fades the ground to plain air at night by where the camera falls
-    // between these, and both pairs put it beyond the end. The first also has the air worked out per
-    // pixel; that leaves dark specks along the edge, which only show against a pale sky.
-    globe.nightFadeOutDistance = night ? 1 : 1e9;
-    globe.nightFadeInDistance = night ? 0 : -1e12;
+    // between these, and this puts it beyond the end. Distances this large also keep Cesium from working
+    // out the air per pixel, which leaves dark specks along the horizon.
+    globe.nightFadeOutDistance = 1e9;
+    globe.nightFadeInDistance = -1e12;
     globe.atmosphereLightIntensity = 6;
     globe.atmosphereHueShift = night ? 0.03 : 0;
     if (!skyAtmosphere) return;
@@ -558,6 +583,7 @@ export function createEnvironment(viewer: Viewer): Environment {
     update,
     destroy() {
       destroyed = true;
+      stopDimming();
       glowSwitches.delete(viewer);
       for (const slot of SLOTS) drop(slot);
       for (const picture of pictures.values()) picture.close();

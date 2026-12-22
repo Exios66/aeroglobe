@@ -1,6 +1,6 @@
 import { BoundingSphere, Cartesian2, Cartesian3, Matrix4 } from 'cesium';
 import type { Theme } from '../../hooks/useTheme';
-import { altitudeRgb, ALTITUDE_MAX_FT, type AltitudePalette, type Rgb } from '../../theme/altitude';
+import { ALTITUDE_MAX_FT, fleetRgb, type AltitudePalette } from '../../theme/altitude';
 import { buildAirframe, buildDistantAirframe, FLOATS_PER_VERTEX, type Airframe } from './airframe';
 import { INSTANCE_FLOATS, type Layout } from './layout';
 import type { View } from './projection';
@@ -16,19 +16,6 @@ const FLOAT_BYTES = Float32Array.BYTES_PER_ELEMENT;
 const TRAIL_STEPS = 14;
 /** Encloses the Earth and everything that flies, so the depth range always covers the fleet. */
 const BOUNDS_RADIUS_M = 6_420_000;
-
-const LUMA: Rgb = [0.2126, 0.7152, 0.0722];
-
-/** The altitude colour for a theme. On the pale day globe it is deepened until it stands out. */
-export function fleetRgb(altitudeFt: number, palette: AltitudePalette, theme: Theme): Rgb {
-  const rgb = altitudeRgb(altitudeFt, palette);
-  if (theme === 'night') return rgb;
-  const luma = rgb.reduce((sum, channel, i) => sum + channel * LUMA[i], 0);
-  const vivid = rgb.map((channel) => Math.max(0, luma + (channel - luma) * 1.9));
-  const vividLuma = vivid.reduce((sum, channel, i) => sum + channel * LUMA[i], 0);
-  const target = 0.23 + 0.1 * luma;
-  return vivid.map((channel) => Math.min(1, (channel * target) / (vividLuma || 1))) as Rgb;
-}
 
 const QUAD = new Float32Array([-1, -1, 0, 0, 1, -1, 0, 0, 1, 1, 0, 0, -1, 1, 0, 0]);
 const QUAD_INDICES = new Uint16Array([0, 1, 2, 0, 2, 3]);
@@ -56,20 +43,25 @@ interface Resources {
   ring: DrawCommand;
 }
 
+const createPalette = () => Array.from({ length: PALETTE_SIZE }, () => new Cartesian3());
+
 /** The fleet's GPU side: one instance buffer and five instanced draws that read it. */
 export function createFleetDrawing(view: View) {
-  const palette = Array.from({ length: PALETTE_SIZE }, () => new Cartesian3());
+  const colors = { night: createPalette(), day: createPalette() };
   const canvas = new Cartesian2(1, 1);
   const bounds = new BoundingSphere(Cartesian3.ZERO, BOUNDS_RADIUS_M);
   let day = 0;
+  let nightSide = 0;
   let detailedCount = 0;
   let resources: Resources | null = null;
 
   const uniforms: UniformMap = {
-    u_palette: () => palette,
+    u_palette: () => colors.night,
+    u_dayPalette: () => colors.day,
     u_pixelsPerMetre: () => view.pixelsPerMetre,
     u_canvas: () => canvas,
     u_day: () => day,
+    u_nightSide: () => nightSide,
   };
 
   const release = () => {
@@ -125,14 +117,18 @@ export function createFleetDrawing(view: View) {
     };
   };
 
-  const setColors = (name: AltitudePalette, theme: Theme) => {
+  /** `sunlit` says that the globe is dark where the Sun is down, whatever the theme. */
+  const setColors = (palette: AltitudePalette, theme: Theme, sunlit: boolean) => {
     day = theme === 'day' ? 1 : 0;
-    palette.forEach((color, i) => {
-      const [r, g, b] = fleetRgb((i / (PALETTE_SIZE - 1)) * ALTITUDE_MAX_FT, name, theme);
-      Cartesian3.fromElements(r, g, b, color);
-    });
+    nightSide = sunlit ? 1 : 0;
+    for (const look of ['night', 'day'] as const) {
+      colors[look].forEach((color, i) => {
+        const [r, g, b] = fleetRgb((i / (PALETTE_SIZE - 1)) * ALTITUDE_MAX_FT, palette, look);
+        Cartesian3.fromElements(r, g, b, color);
+      });
+    }
   };
-  setColors('dusk', 'night');
+  setColors('dusk', 'night', true);
 
   return {
     setColors,

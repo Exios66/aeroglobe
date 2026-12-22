@@ -63,6 +63,26 @@ describe('LogbookPanel', () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it('keeps the keyboard in the panel when a button removes itself', async () => {
+    const user = userEvent.setup();
+    await open(entries);
+    const press = async (name: string) => {
+      act(() => screen.getByRole('button', { name }).focus());
+      await user.keyboard('{Enter}');
+    };
+    await press('Delete UAL123 on 12 Oct 2026');
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription('Deleted UAL123 on 12 Oct 2026.');
+    await press('Undo');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add a flight' })).toHaveFocus());
+    await press('Dismiss message');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add a flight' })).toHaveFocus());
+    await press('Delete all flights');
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+    await press('Dismiss message');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add your first flight' })).toHaveFocus());
+  });
+
   it('adds a flight by hand, asking when a city has several airports', async () => {
     const user = userEvent.setup();
     await open([]);
@@ -88,8 +108,8 @@ describe('LogbookPanel', () => {
   it('imports a file and says what it skipped', async () => {
     const user = userEvent.setup();
     await open([]);
-    await user.upload(screen.getByLabelText('Logbook file'), file(JSON.stringify({ v: 1, entries: [entries[0], { ...entries[1], arrIcao: null }] })));
-    expect(await screen.findByText('Imported 1 flight. Skipped 1 without a valid date and both airports.')).toBeInTheDocument();
+    await user.upload(screen.getByLabelText('Logbook file'), file(JSON.stringify({ v: 1, entries: [entries[0], { ...entries[1], arrIcao: null }, { ...entries[1], date: '2026-02-31' }] })));
+    expect(await screen.findByText('Imported 1 flight. Skipped 2 without a valid date and both airports.')).toBeInTheDocument();
     await user.upload(screen.getByLabelText('Logbook file'), file('nonsense'));
     expect(await screen.findByText(/not a logbook/)).toBeInTheDocument();
     expect(rows()).toHaveLength(1);

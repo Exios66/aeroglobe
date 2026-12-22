@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react';
+import { createRoot } from 'react-dom/client';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlightPoller } from '../../src/services/flightPoller';
@@ -59,6 +61,26 @@ describe('useFlightData polling gate', () => {
     await waitFor(() => expect(result.current.error).toMatch(/catalog\.json request failed/));
     expect(result.current).toMatchObject({ isLoading: false, source: 'static' });
     expect(poller.constructor).not.toHaveBeenCalled();
+  });
+
+  it('never shows new traffic under the source it replaces', async () => {
+    stubStaticDataFetch();
+    const seen: string[] = [];
+    vi.resetModules();
+    const { useFlightData } = await import('../../src/hooks/useFlightData');
+    // Outside act, as in a browser, where store and state updates may be rendered apart.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    const root = createRoot(document.createElement('div'));
+    function Probe() {
+      const { flights, source } = useFlightData();
+      useLayoutEffect(() => { seen.push(`${flights.length} ${source}`); });
+      return null;
+    }
+    root.render(<Probe />);
+    await vi.waitFor(() => expect(seen).toContain('1 snapshot'));
+    expect(seen).not.toContain('1 static');
+    root.unmount();
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   });
 
   it('leaves the update time unknown when the static hour contains no aircraft', async () => {

@@ -7,7 +7,6 @@ import {
   AIRCRAFT_LENGTH_M, createLayout, drawnLengthPx, INSTANCE_FLOATS, layoutFleet, pickInstance, preferredLengthPx,
   type LayoutOptions,
 } from '../../src/globe/fleet/layout';
-import { fleetRgb } from '../../src/globe/fleet/primitive';
 import { behindHorizon, createView, depthOf, updateView, windowX, windowY, type View } from '../../src/globe/fleet/projection';
 import { HIDDEN, PROJECTED, RECORDED, type FleetState } from '../../src/sim/fleet';
 import { toNormal, writeEcef } from '../../src/sim/geodesy';
@@ -324,7 +323,7 @@ describe('airframe', () => {
   });
 });
 
-describe('fleet labels and colour', () => {
+describe('fleet labels', () => {
   it('names an aircraft by callsign, or by its address when it sends none', () => {
     expect(labelText({ callsign: 'UAL754 ', icao24: 'a55785' })).toBe('UAL754');
     expect(labelText({ callsign: '  ', icao24: 'a55785' })).toBe('A55785');
@@ -338,19 +337,5 @@ describe('fleet labels and colour', () => {
     expect(placeBox(boxes, 40, 10, 50, 18, true)).toBe(true);
     expect(placeBox(boxes, 0, 40, 50, 18)).toBe(true);
     expect(placeBox(boxes, 0, 80, 50, 18)).toBe(false);
-  });
-
-  it('darkens every altitude on the day globe enough to read on pale ground', () => {
-    const luminance = (rgb: number[]) => {
-      const [r, g, b] = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const ground = luminance([214, 226, 245].map((c) => c / 255));
-    for (const palette of ['dusk', 'contrast'] as const) {
-      for (let ft = 0; ft <= 45_000; ft += 1_500) {
-        expect((ground + 0.05) / (luminance(fleetRgb(ft, palette, 'day')) + 0.05)).toBeGreaterThan(4.5);
-        expect(fleetRgb(ft, palette, 'night').every((c) => c >= 0 && c <= 1)).toBe(true);
-      }
-    }
   });
 });
