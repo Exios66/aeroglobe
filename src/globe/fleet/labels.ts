@@ -150,9 +150,12 @@ export function createFleetLabels(onReady: () => void) {
 
   return {
     collection,
-    /** False while a glyph is still on its way to the texture, which takes one more frame. */
+    /**
+     * False while a glyph is still on its way to the texture, which takes one more frame. Cesium
+     * never calls an empty collection ready, so with no names on screen its answer is not asked.
+     */
     get settled(): boolean {
-      return (collection as unknown as { ready: boolean }).ready;
+      return slots.every((slot) => slot < 0) || (collection as unknown as { ready: boolean }).ready;
     },
     /** Chooses again on the next frame: the selection, hover, filter or theme changed. */
     invalidate(): void {
