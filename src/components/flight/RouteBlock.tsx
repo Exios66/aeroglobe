@@ -1,5 +1,6 @@
 import { distanceM } from '../../sim/geodesy';
 import type { FlightSample } from '../../sim/fleet';
+import { useUiStore } from '../../store';
 import type { Flight, FlightDetail } from '../../types/flight';
 import { formatUtcTime, formatZoneTime } from '../../utils/format';
 import { Icon } from '../ui/Icon';
@@ -50,6 +51,7 @@ export function RouteBlock({ flight, sample, time, loading }: {
   loading: boolean;
 }) {
   const { detail } = flight;
+  const clockChanges = useUiStore((state) => (state.tzOverlayOpen ? state.routeTzCrossings : null));
   if (loading) return <p role="status" className="border-t border-line/15 py-4 text-muted">Looking up its route.</p>;
   if (!detail?.originIata || !detail.destinationIata) {
     return <p className="border-t border-line/15 py-4 text-muted">{unknownRoute(detail)}</p>;
@@ -82,6 +84,11 @@ export function RouteBlock({ flight, sample, time, loading }: {
           right
         />
       </div>
+      {clockChanges !== null && (
+        <p className="mt-3 text-[0.8125rem] text-muted">
+          {`Clocks change ${clockChanges === 1 ? 'once' : `${clockChanges} times`} along this route.`}
+        </p>
+      )}
     </section>
   );
 }

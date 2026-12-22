@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGlobeApi } from '../../globe/globeApi';
+import { useCurrentLeg } from '../../hooks/useCurrentLeg';
 import { flightLabel, operatorCode, operatorName } from '../../search/match';
 import { shouldPollApi } from '../../services/api';
 import { fetchFlightDetail } from '../../services/aviationstack';
@@ -17,7 +18,7 @@ import { AltitudeProfile } from './AltitudeProfile';
 import { Conditions } from './Conditions';
 import { Instruments } from './Instruments';
 import { RouteBlock } from './RouteBlock';
-import { useCurrentLeg, useFlightSample, type LiveSample } from './useFlightSample';
+import { useFlightSample, type LiveSample } from './useFlightSample';
 import { useSimulated } from './useSimulated';
 
 /** A replay shorter than this is over before the camera arrives. */
@@ -143,7 +144,6 @@ function Card({ flight: loaded }: { flight: Flight }) {
             <Button
               onClick={() => {
                 const ui = useUiStore.getState();
-                ui.setTimelineOpen(true);
                 ui.seek(track[0].timestamp * 1000);
                 ui.setPlaybackPlaying(true);
               }}

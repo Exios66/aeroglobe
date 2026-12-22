@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { TimeWindow } from '../../sim/timeWindow';
 import type { ClockSetting } from '../../store/settingsStore';
 import { cn } from '../../utils/cn';
-import { formatClock, formatClockWithZone } from './clock';
+import { formatClock } from '../../utils/format';
+import { formatClockWithZone } from './clock';
 import { HOUR_MS, populatedHours, ticks, type TrackScale } from './scale';
 import './timeline.css';
 
@@ -80,9 +81,10 @@ export function ScrubTrack({
     onSeek(Math.min(scale.end, Math.max(scale.start, target)), false);
   };
 
-  const recordedSpans: [number, number][] = isDay
-    ? populatedHours(hours).map((hour) => [scale.day! + hour * HOUR_MS, scale.day! + (hour + 1) * HOUR_MS])
-    : range ? [[range.start, range.recordedEnd]] : [];
+  // The loaded hour is drawn at full strength and the rest of the day behind it.
+  const recordedSpans: [start: number, end: number, loaded: boolean][] = isDay
+    ? populatedHours(hours).map((hour) => [scale.day! + hour * HOUR_MS, scale.day! + (hour + 1) * HOUR_MS, hour === loadedHour])
+    : range ? [[range.start, range.recordedEnd, true]] : [];
 
   const from = range ? x(range.recordedEnd) : 0;
   const to = range ? x(range.end) : 0;
@@ -138,14 +140,14 @@ export function ScrubTrack({
           </pattern>
         </defs>
         <line x1={0} x2={width} y1={line} y2={line} className="stroke-line/25" />
-        {recordedSpans.map(([start, end]) => (
+        {recordedSpans.map(([start, end, loaded]) => (
           <rect
             key={start}
             x={x(start)}
             y={line - 3}
             width={Math.max(3, x(end) - x(start))}
             height={6}
-            className={cn('fill-recorded', isDay && range && (start > range.end || end <= range.start) && 'opacity-50')}
+            className={cn('fill-recorded', !loaded && 'opacity-50')}
           />
         ))}
         {showsProjection && (

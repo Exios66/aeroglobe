@@ -86,13 +86,13 @@ export function clockZone(mode: ClockSetting = 'utc', ms = Date.now()): string {
   return zone?.value ?? 'local';
 }
 
-/** Calendar day of an instant, e.g. "8 Nov 2026". */
-export function formatDay(ms: number, mode: ClockSetting = 'utc'): string {
+/** Calendar day of an instant, e.g. "8 Nov 2026", or "8 November 2026" for prose. */
+export function formatDay(ms: number, mode: ClockSetting = 'utc', month: 'short' | 'long' = 'short'): string {
   const date = new Date(ms);
   if (!Number.isFinite(date.getTime())) return 'Unknown';
   return new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
-    month: 'short',
+    month,
     year: 'numeric',
     timeZone: mode === 'utc' ? 'UTC' : undefined,
   }).format(date);

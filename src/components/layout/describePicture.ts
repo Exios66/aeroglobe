@@ -1,6 +1,7 @@
 import type { TimeWindow } from '../../sim/timeWindow';
 import type { ClockSetting } from '../../store/settingsStore';
-import { formatClockWithZone, formatDay, formatSpan } from '../timeline/clock';
+import { formatDay } from '../../utils/format';
+import { formatClockWithZone, formatSpan } from '../timeline/clock';
 
 /** A picture older than this is a recording, whatever its source is called. */
 const LIVE_WITHIN_MS = 2 * 60_000;

@@ -6,7 +6,7 @@ import { tzBoundaryCrossings } from '../../src/globe/tzLayer';
 
 function zones(): ReturnType<typeof zonesFromTopo> {
   return zonesFromTopo(JSON.parse(
-    readFileSync(join(process.cwd(), 'public/data/ref/timezones.topo.json'), 'utf8'),
+    readFileSync(join(process.cwd(), 'pipeline/fixtures/golden/ref/timezones.topo.json'), 'utf8'),
   ) as TopoJson);
 }
 

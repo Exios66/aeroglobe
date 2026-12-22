@@ -26,8 +26,6 @@ interface UiStoreState {
   seek: (time: number) => void;
   timeWindow: TimeWindow | null;
   setTimeWindow: (value: TimeWindow | null) => void;
-  timelineOpen: boolean;
-  setTimelineOpen: (value: boolean) => void;
   followMode: FollowMode;
   setFollowMode: (value: FollowMode) => void;
   playbackPlaying: boolean;
@@ -73,8 +71,6 @@ export const useUiStore = create<UiStoreState>((set) => ({
   seek: (time) => set({ seekRequest: { time }, playbackTime: new Date(time) }),
   timeWindow: null,
   setTimeWindow: (timeWindow) => set({ timeWindow }),
-  timelineOpen: true,
-  setTimelineOpen: (timelineOpen) => set({ timelineOpen }),
   followMode: 'free',
   setFollowMode: (followMode) => set({ followMode }),
   playbackPlaying: false,

@@ -8,7 +8,7 @@ import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Segmented } from '../ui/Segmented';
 import { AltitudeLegend } from './AltitudeLegend';
-import { formatClock, formatDay, zoneLabel } from './clock';
+import { clockZone, formatClock, formatDay } from '../../utils/format';
 import { resolveSeek, trackScale } from './scale';
 import { ScrubTrack } from './ScrubTrack';
 
@@ -149,7 +149,7 @@ export function TimeScrubber() {
       {clockMain}
       {clockSeconds && <span className="text-[0.6em] opacity-75">{clockSeconds}</span>}
       <span className="ml-1.5 font-sans text-xs font-normal tracking-normal text-muted">
-        {time !== null && zoneLabel(time, clock)}
+        {time !== null && clockZone(clock, time)}
       </span>
     </div>
   );

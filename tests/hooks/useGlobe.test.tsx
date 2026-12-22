@@ -3,7 +3,7 @@ import { JulianDate, type Viewer } from 'cesium';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGlobeApi } from '../../src/globe/globeApi';
 import { useGlobe } from '../../src/hooks/useGlobe';
-import { useFlightStore, useSettingsStore, useUiStore } from '../../src/store';
+import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore } from '../../src/store';
 import type { Flight } from '../../src/types/flight';
 
 const parts = vi.hoisted(() => {
@@ -16,7 +16,7 @@ const parts = vi.hoisted(() => {
     logbook: part('show', 'setTheme'),
     selection: part('show'),
     fleet: part('setFleet', 'setVisible', 'setSelected', 'setHovered', 'setStyle', 'update', 'pick'),
-    director: part('flyTo', 'flyToFlight', 'setReducedMotion', 'setAutoRotate', 'setFollow', 'update'),
+    director: part('flyTo', 'flyToFlight', 'setReducedMotion', 'setAutoRotate', 'setFollow', 'update', 'home', 'viewRoute'),
     inputs: new Map<number, (event: unknown) => void>(),
   };
 });
@@ -92,7 +92,7 @@ afterEach(cleanup);
 describe('useGlobe scene', () => {
   it('publishes the camera while mounted and destroys every part afterwards', () => {
     const { unmount } = mount();
-    expect(useGlobeApi.getState().api).toBe(parts.director);
+    expect(useGlobeApi.getState().api).not.toBeNull();
     unmount();
     expect(useGlobeApi.getState().api).toBeNull();
     for (const part of [parts.environment, parts.quality, parts.airports, parts.zones, parts.logbook, parts.selection, parts.fleet, parts.director]) {
@@ -117,6 +117,29 @@ describe('useGlobe scene', () => {
     act(() => useFlightStore.getState().selectFlight(null));
     expect(useUiStore.getState().followMode).toBe('free');
     expect(parts.director.setFollow).toHaveBeenLastCalledWith('free', -1);
+  });
+
+  it('stops following when another view is asked for', () => {
+    mount();
+    act(() => useFlightStore.getState().selectFlight('a'));
+    act(() => useUiStore.getState().setFollowMode('orbit'));
+    act(() => useGlobeApi.getState().api?.home());
+    expect(parts.director.home).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().followMode).toBe('free');
+  });
+
+  it('draws the leg being flown at the clock’s time', () => {
+    const leg = (n: number, t: number) => ({
+      id: `leg/${n}`, icao24: 'a', cs: `LEG${n}`, r: null, ty: null, al: null,
+      dep: { ap: null, t, conf: '' }, arr: { ap: null, t: t + 100, conf: '' }, km: 500, maxAltFt: 1, hours: [],
+    });
+    useCatalogStore.getState().setIndex([leg(1, START), leg(2, START + 200)], new Map(), new Map(), null);
+    mount();
+    act(() => useFlightStore.getState().selectFlight('a'));
+    expect(parts.selection.show.mock.lastCall?.[0]).toMatchObject({ callsign: 'LEG2' });
+    act(() => useUiStore.getState().seek(START * 1000));
+    expect(parts.selection.show.mock.lastCall?.[0]).toMatchObject({ callsign: 'LEG1' });
+    act(() => useCatalogStore.getState().setIndex([], new Map(), new Map(), null));
   });
 
   it('selects the aircraft under a click and keeps the selection when empty sky is clicked', () => {

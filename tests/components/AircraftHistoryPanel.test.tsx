@@ -31,7 +31,7 @@ describe('AircraftHistoryPanel', () => {
       record('2026-10-12/abc123/1', 'abc123', 1760230000, 'KORD', 'KDEN'),
       record('2026-10-12/abc123/3', 'abc123', 1760340000, 'KSEA', 'KORD'),
     ];
-    useCatalogStore.setState({ records: history, airports: new Map(), airlines: new Map(), dayDate: '2026-10-12' });
+    useCatalogStore.setState({ records: history, airports: new Map(), airlines: new Map(), dayDate: '2025-10-12' });
     const first = render(<AircraftHistoryPanel icao24="abc123" />);
     expect(screen.getByRole('region', { name: 'Aircraft history' })).toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(2);
@@ -44,20 +44,19 @@ describe('AircraftHistoryPanel', () => {
   it('seeks into the departure hour of the chosen flight', async () => {
     const user = userEvent.setup();
     const target = record('2026-10-12/abc123/3', 'abc123', 1760230000, 'KORD', 'KDEN');
-    useCatalogStore.setState({ records: [target], airports: new Map(), airlines: new Map(), dayDate: '2026-10-12' });
+    useCatalogStore.setState({ records: [target], airports: new Map(), airlines: new Map(), dayDate: '2025-10-12' });
     useFlightStore.setState({ flights: new Map(), selectedFlightId: null });
-    useUiStore.setState({ timelineOpen: false, loadedHour: 0, selectedHour: null, playbackPlaying: false });
+    useUiStore.setState({ loadedHour: 0, selectedHour: null, playbackPlaying: false });
     render(<AircraftHistoryPanel icao24="abc123" />);
     await user.click(screen.getByRole('button', { name: /KORD → KDEN/ }));
     expect(useFlightStore.getState().selectedFlightId).toBe('abc123');
-    expect(useUiStore.getState().timelineOpen).toBe(true);
     expect(useUiStore.getState().playbackTime?.getTime()).toBe(1760230000 * 1000);
   });
 
   it('marks the row whose flight window contains the loaded track', () => {
     const other = record('2026-10-12/abc123/1', 'abc123', 1760230000, 'KORD', 'KDEN');
     const loaded = record('2026-10-12/abc123/3', 'abc123', 1760340000, 'KSEA', 'KORD');
-    useCatalogStore.setState({ records: [other, loaded], airports: new Map(), airlines: new Map(), dayDate: '2026-10-12' });
+    useCatalogStore.setState({ records: [other, loaded], airports: new Map(), airlines: new Map(), dayDate: '2025-10-12' });
     useFlightStore.setState({
       flights: new Map([['abc123', { icao24: 'abc123', callsign: null, originCountry: '', longitude: 0, latitude: 0, baroAltitude: null, velocity: null, trueTrack: null, onGround: false, lastContact: 1760340100, track: [{ longitude: 0, latitude: 0, altitude: 0, timestamp: 1760340100 }] }]]),
     });
@@ -71,7 +70,7 @@ describe('AircraftHistoryPanel', () => {
   it('says which end is known when the other is not', () => {
     const partial = record('2026-10-12/abc123/1', 'abc123', 1760230000, 'KORD', '');
     partial.arr.ap = null;
-    useCatalogStore.setState({ records: [partial], airports: new Map(), airlines: new Map(), dayDate: '2026-10-12' });
+    useCatalogStore.setState({ records: [partial], airports: new Map(), airlines: new Map(), dayDate: '2025-10-12' });
     render(<AircraftHistoryPanel icao24="abc123" />);
     expect(screen.getByRole('button', { name: /^From KORD/ })).toBeInTheDocument();
   });

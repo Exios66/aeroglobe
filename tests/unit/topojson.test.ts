@@ -12,7 +12,7 @@ import {
 } from '../../src/globe/topojson';
 
 const fixtureFixture = (): TopoJson => JSON.parse(
-  readFileSync(join(process.cwd(), 'public/data/ref/timezones.topo.json'), 'utf8'),
+  readFileSync(join(process.cwd(), 'pipeline/fixtures/golden/ref/timezones.topo.json'), 'utf8'),
 ) as TopoJson;
 
 describe('zonesFromTopo', () => {

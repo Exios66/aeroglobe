@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTheme } from '../../hooks/useTheme';
 import { useReducedMotion } from '../../hooks/useMediaQuery';
 import {
   AIRCRAFT_SCALE_RANGE, DEFAULT_SETTINGS, useSettingsStore, useUiStore, type DisplaySettings, type GlobeStyle,
@@ -66,6 +67,7 @@ export function DisplayPanel() {
   const tzOverlayOpen = useUiStore((state) => state.tzOverlayOpen);
   const setTzOverlayOpen = useUiStore((state) => state.setTzOverlayOpen);
   const reducedMotion = useReducedMotion();
+  const daytime = useTheme() === 'day';
   const top = altitudeQuantity(12_192, settings.units);
   const unchanged = !tzOverlayOpen
     && (Object.keys(DEFAULT_SETTINGS) as (keyof DisplaySettings)[]).every((key) => settings[key] === DEFAULT_SETTINGS[key]);
@@ -111,9 +113,9 @@ export function DisplayPanel() {
 
       <Group title="Light and sky">
         {toggle('sunlight', 'Real sunlight', 'Day and night as they were at the time on the clock.')}
-        {toggle('atmosphere', 'Atmosphere')}
-        {toggle('stars', 'Stars')}
-        {toggle('glow', 'Glow', 'A soft halo around aircraft and city lights.')}
+        {toggle('atmosphere', 'Atmosphere', 'A thin blue edge and haze towards the horizon.')}
+        {toggle('stars', 'Stars', daytime ? 'Only in the night theme.' : undefined, daytime)}
+        {toggle('glow', 'Glow', daytime ? 'Only in the night theme.' : 'A soft halo around aircraft and city lights.', daytime)}
       </Group>
 
       <Group title="Map layers">

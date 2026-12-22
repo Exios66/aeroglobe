@@ -6,6 +6,8 @@ const KNOWN_SITES: [RegExp, string][] = [
   [/adsb\.lol/i, 'https://www.adsb.lol'],
 ];
 
+const TIME_ZONES: GlobeCredit = { label: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright' };
+
 function Credit({ label, href }: GlobeCredit) {
   if (!href) return <span>{label}</span>;
   return (
@@ -25,8 +27,11 @@ export function Credits() {
   const settings = useSettingsStore((state) => state.settings);
   const days = useUiStore((state) => state.dataDays);
   const selectedDay = useUiStore((state) => state.selectedDataDay);
+  const zones = useUiStore((state) => state.tzOverlayOpen);
   const stats = useUiStore((state) => state.renderStats);
   const attribution = (days.find(({ date }) => date === selectedDay) ?? days[0])?.attribution;
+  const credits = [...globeCredits(settings), ...(zones ? [TIME_ZONES] : [])]
+    .filter((credit, index, all) => all.findIndex(({ label }) => label === credit.label) === index);
   const site = KNOWN_SITES.find(([pattern]) => pattern.test(attribution ?? ''))?.[1];
 
   return (
@@ -36,7 +41,7 @@ export function Credits() {
           <span className="figures text-ink">{`${Math.round(stats.fps)} fps, ${stats.tier} quality`}</span>
         )}
         {attribution && <Credit label={attribution} href={site} />}
-        {globeCredits(settings).map((credit) => (
+        {credits.map((credit) => (
           <Credit key={credit.label} {...credit} />
         ))}
       </div>

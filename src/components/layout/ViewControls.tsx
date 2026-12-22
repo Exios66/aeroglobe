@@ -10,19 +10,7 @@ export function ViewControls() {
       <IconButton icon="plus" label="Zoom in" onClick={() => api.zoom(0.6)} />
       <IconButton icon="minus" label="Zoom out" onClick={() => api.zoom(1 / 0.6)} />
       <IconButton icon="north" label="Turn north up" onClick={() => api.northUp()} />
-      <button
-        type="button"
-        aria-label="Show the whole globe"
-        title="Show the whole globe"
-        onClick={() => api.home()}
-        className="grid h-10 w-10 place-items-center rounded-control text-muted transition hover:bg-raised/70 hover:text-ink"
-      >
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <circle cx="12" cy="12" r="8.5" />
-          <ellipse cx="12" cy="12" rx="3.8" ry="8.5" />
-          <path d="M3.5 12h17" />
-        </svg>
-      </button>
+      <IconButton icon="globe" label="Show the whole globe" onClick={() => api.home()} />
     </div>
   );
 }

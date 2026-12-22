@@ -74,10 +74,12 @@ export function AircraftHistoryPanel({ icao24, currentId }: AircraftHistoryPanel
 /** Selects the airframe, moves the clock to that flight's departure and plays from there. */
 export function seekToFlight(record: FlightRecord, selectFlight: (icao24: string | null) => void): void {
   const ui = useUiStore.getState();
-  const depHour = hourOf(record.dep.t);
-  const depTime = record.dep.t * 1000;
+  const { dayDate } = useCatalogStore.getState();
+  // A flight in the air at midnight left the day before, which this day's files do not cover.
+  const midnight = dayDate ? Date.parse(`${dayDate}T00:00:00.000Z`) : -Infinity;
+  const depTime = Math.max(record.dep.t * 1000, midnight);
+  const depHour = hourOf(depTime / 1000);
   selectFlight(record.icao24);
-  ui.setTimelineOpen(true);
   if (ui.loadedHour === depHour) {
     ui.seek(depTime);
     ui.setPlaybackPlaying(true);

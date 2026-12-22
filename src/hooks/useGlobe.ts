@@ -1,10 +1,10 @@
 import { JulianDate, ScreenSpaceEventHandler, ScreenSpaceEventType, ClockRange, type Cartesian2, type Viewer } from 'cesium';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createAirportLayer } from '../globe/airportLayer';
-import { createCameraDirector } from '../globe/cameraDirector';
+import { createCameraDirector, type CameraDirector } from '../globe/cameraDirector';
 import { createEnvironment } from '../globe/environment';
 import { createFleetLayer } from '../globe/fleetLayer';
-import { useGlobeApi } from '../globe/globeApi';
+import { useGlobeApi, type GlobeApi } from '../globe/globeApi';
 import { createLogbookArcs } from '../globe/logbookArcs';
 import { createQualityGovernor } from '../globe/quality';
 import { createSelectionLayer } from '../globe/selectionLayer';
@@ -13,6 +13,7 @@ import { useLogbookStore } from '../logbook/logbookStore';
 import type { EvaluateOptions } from '../sim/fleet';
 import { PROJECTION_HORIZON_S, timeWindow } from '../sim/timeWindow';
 import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore, type TrailLength } from '../store';
+import { useCurrentLeg } from './useCurrentLeg';
 import { useReducedMotion } from './useMediaQuery';
 import { useTheme } from './useTheme';
 import { useVisibleFlights } from './useVisibleFlights';
@@ -51,6 +52,20 @@ function createScene(viewer: Viewer) {
 
 type Scene = ReturnType<typeof createScene>;
 
+/** The camera as the interface sees it. Asking for another view ends following an aircraft. */
+function asGlobeApi(director: CameraDirector): GlobeApi {
+  const leaving = <A extends unknown[]>(move: (...args: A) => void) => (...args: A) => {
+    useUiStore.getState().setFollowMode('free');
+    move(...args);
+  };
+  return {
+    ...director,
+    flyTo: leaving(director.flyTo),
+    viewRoute: leaving(director.viewRoute),
+    home: leaving(director.home),
+  };
+}
+
 /**
  * Connects the stores to the globe. The scene modules own all drawing; this hook decides what
  * they show and when. The Cesium clock is the only clock: the interface asks for a time through
@@ -77,7 +92,8 @@ export function useGlobe(viewer: Viewer | null) {
     : null));
   const logbookEntries = useLogbookStore((state) => state.entries);
 
-  const selected = selectedId ? flights.get(selectedId) ?? null : null;
+  const loaded = selectedId ? flights.get(selectedId) ?? null : null;
+  const selected = useCurrentLeg(loaded);
   const options = useRef<EvaluateOptions>({ project: true, horizonS: PROJECTION_HORIZON_S, tailS: 0 });
   /** Set whenever something other than the clock changes what the next frame must show. */
   const dirty = useRef(true);
@@ -86,7 +102,7 @@ export function useGlobe(viewer: Viewer | null) {
     if (!viewer) return undefined;
     const created = createScene(viewer);
     setScene(created);
-    useGlobeApi.getState().setApi(created.director);
+    useGlobeApi.getState().setApi(asGlobeApi(created.director));
     return () => {
       useGlobeApi.getState().setApi(null);
       setScene(null);
@@ -179,7 +195,7 @@ export function useGlobe(viewer: Viewer | null) {
   }, [scene, tzOverlayOpen, origin, destination]);
 
   // Camera.
-  const selectedLoaded = Boolean(selected);
+  const selectedLoaded = loaded !== null;
   useEffect(() => {
     if (scene && selectedId && selectedLoaded) scene.director.flyToFlight(selectedId);
     if (!selectedId) useUiStore.getState().setFollowMode('free');

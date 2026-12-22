@@ -2,9 +2,7 @@ import { useMemo } from 'react';
 import { PROJECTED, RECORDED, type Fleet, type FlightSample } from '../../sim/fleet';
 import { verticalRate } from '../../sim/phase';
 import { PROJECTION_HORIZON_S } from '../../sim/timeWindow';
-import { flightsOfAirframe } from '../../services/flightHistory';
-import { buildFlightDetail } from '../../services/staticData';
-import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore } from '../../store';
+import { useFlightStore, useSettingsStore, useUiStore } from '../../store';
 import type { Flight } from '../../types/flight';
 
 /** Observations further apart than this leave the path between them open to doubt. */
@@ -55,22 +53,6 @@ export function sampleFlight(flight: Flight, fleet: Fleet | null, time: Date | n
   const seconds = time.getTime() / 1000;
   const sample = fleet.sample(flight.icao24, seconds, { project, horizonS: PROJECTION_HORIZON_S });
   return { sample, state: classify(flight, sample, seconds, first, last), time: time.getTime(), observed };
-}
-
-/**
- * The flight with the details of the leg it is on at a given time. One airframe flies several
- * legs a day, so the detail attached when the hour was loaded may belong to another of them.
- */
-export function useCurrentLeg(flight: Flight): Flight {
-  const { records, airports, airlines } = useCatalogStore();
-  const minute = useUiStore((state) => (state.playbackTime ? Math.floor(state.playbackTime.getTime() / 60_000) : null));
-  const legs = useMemo(() => flightsOfAirframe(records, flight.icao24), [records, flight.icao24]);
-  return useMemo(() => {
-    if (minute === null || legs.length < 2) return flight;
-    // Between two legs the one just finished is still the better answer.
-    const leg = legs.filter((record) => record.dep.t < (minute + 1) * 60).at(-1) ?? legs[0];
-    return leg.id === flight.detail?.recordId ? flight : { ...flight, detail: buildFlightDetail(leg, airports, airlines) };
-  }, [flight, legs, minute, airports, airlines]);
 }
 
 /** Where the flight is now and how that is known, at the rate the clock is published. */

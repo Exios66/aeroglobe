@@ -68,7 +68,7 @@ export function GlobeViewer({ onReady }: GlobeViewerProps) {
 
   if (failed) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-center" role="alert">
+      <div key="failed" className="flex h-full items-center justify-center px-6 text-center" role="alert">
         <p className="max-w-sm text-muted">
           The globe needs WebGL, which this browser has turned off or does not support. Turn on hardware
           acceleration, or try another browser. The flight list and search still work.
@@ -77,5 +77,5 @@ export function GlobeViewer({ onReady }: GlobeViewerProps) {
     );
   }
 
-  return <div ref={containerRef} className="h-full w-full" />;
+  return <div key="globe" ref={containerRef} className="h-full w-full" />;
 }

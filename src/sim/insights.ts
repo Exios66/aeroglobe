@@ -60,11 +60,12 @@ export function airborneAt(flights: Iterable<Flight>, timeMs: number): Flight[] 
   const time = new Date(timeMs);
   const airborne: Flight[] = [];
   for (const flight of flights) {
-    if (flight.onGround) continue;
     const first = flight.track?.[0]?.timestamp ?? flight.lastContact;
     const last = flight.track?.[flight.track.length - 1]?.timestamp ?? flight.lastContact;
     if (first - seconds > SEEN_WITHIN_S || seconds - last > SEEN_WITHIN_S) continue;
-    airborne.push(flightAtTime(flight, time));
+    const then = flightAtTime(flight, time);
+    // A track through a landing knows when it was down; a lone observation has only its flag.
+    if ((flight.track?.length ?? 0) > 1 ? (then.baroAltitude ?? 0) > 0 : !flight.onGround) airborne.push(then);
   }
   return airborne;
 }

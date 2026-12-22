@@ -3,7 +3,7 @@ import { useMissingDay } from '../../hooks/useShareLink';
 import { useFlightStore, useSettingsStore, useUiStore } from '../../store';
 import { Button } from '../ui/Button';
 import { describePicture } from './describePicture';
-import { formatDay } from '../timeline/clock';
+import { formatDay } from '../../utils/format';
 import { useFeed } from './feed';
 
 /** One sentence saying exactly what the globe shows: how many aircraft, whose data, and when. */

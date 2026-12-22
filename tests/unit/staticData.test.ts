@@ -1,5 +1,5 @@
 import { useFilterStore } from '../../src/store/filterStore';
-import { encodeSamples } from '../../shared/trackCodec';
+import { encodeSamples, type HourChunk } from '../../shared/trackCodec';
 import { clearStaticDataCache, fetchChunkStates } from '../../src/services/staticData';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildFlightDetail, dataBaseUrl, hourCounts, latestHour, loadLatestStates, selectHour, type AirportRow, type AirlineRow } from '../../src/services/staticData';
@@ -144,6 +144,37 @@ describe('loadLatestStates', () => {
     expect(states).toHaveLength(1);
     expect(states[0]).toMatchObject({ icao24: 'abc123', callsign: 'UAL1' });
     expect(states[0].detail).toMatchObject({ originIata: 'ORD', destinationIata: 'DEN', airline: 'United Airlines' });
+  });
+
+  it('joins the legs an airframe flew in one hour and describes the one it ended on', async () => {
+    const fixtures = staticDataFixtures();
+    const { chunk, flights } = fixtures;
+    const t = chunk.t0;
+    const at = (offset: number, lon: number, altFt: number | null) => ({ t: t + offset, lat: 40, lon, altFt, gsKt: 200, trk: 90 });
+    const [first] = chunk.a;
+    (chunk as HourChunk).a = [
+      { ...first, f: null, cs: null, p: encodeSamples([at(600, -73, null), at(1200, -73, null)], t) },
+      { ...first, f: 'leg/1', cs: 'ONE', p: encodeSamples([at(0, -74, 9000), at(600, -73, 100)], t) },
+      { ...first, f: 'leg/2', cs: 'TWO', p: encodeSamples([at(1200, -73, 100), at(3000, -70, 9000)], t) },
+    ];
+    const [record] = flights.flights;
+    flights.flights = [
+      { ...record, id: 'leg/1', cs: 'ONE' },
+      { ...record, id: 'leg/2', cs: 'TWO' },
+      { ...record, id: 'leg/3', cs: 'THREE' },
+    ];
+    stubStaticDataFetch(fixtures);
+    const { states } = await loadLatestStates('/data/');
+    expect(states).toHaveLength(1);
+    expect(states[0]).toMatchObject({ callsign: 'TWO', onGround: false, detail: { recordId: 'leg/2' } });
+    expect(states[0].track?.map((point) => point.timestamp - t)).toEqual([0, 600, 1200, 3000]);
+  });
+
+  it('opens a simulated day on its busiest hour', () => {
+    const { catalog } = staticDataFixtures();
+    const hours = [3, 40, 7].map((aircraft, h) => ({ h, file: `${h}.json`, bytes: 1, aircraft }));
+    expect(selectHour({ ...catalog.days[0], source: 'simulated', hours }, null)?.h).toBe(1);
+    expect(selectHour({ ...catalog.days[0], source: 'opensky', hours }, null)?.h).toBe(2);
   });
 
   it('keeps aircraft without an index entry and tolerates missing reference files', async () => {
