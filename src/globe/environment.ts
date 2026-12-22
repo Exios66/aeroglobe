@@ -519,7 +519,8 @@ export function createEnvironment(viewer: Viewer): Environment {
     // Detached rather than hidden: the sky box's own switch does not reach what draws it.
     scene.skyBox = stars ? skyBox : undefined;
     if (scene.sun) scene.sun.show = settings.sunlight && night;
-    if (scene.moon) scene.moon.show = stars;
+    // At this distance the Moon is a few grey pixels that read as a flaw in the picture.
+    if (scene.moon) scene.moon.show = false;
     scene.fog.enabled = false;
     // Air over the ground would tint the flat colours of a drawn map.
     globe.showGroundAtmosphere = settings.atmosphere && settings.globeStyle === 'satellite' && !chart;
