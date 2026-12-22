@@ -68,7 +68,7 @@ export function Drawer({ id, title, summary, actions, footer, children }: Drawer
         {actions}
         <IconButton icon="close" label={`Close ${title.toLowerCase()}`} className="-mr-2 -mt-1.5" onClick={() => setDrawer(null)} />
       </header>
-      <div className="scroll-area min-h-0 flex-1 px-5 pb-6">
+      <div className="scroll-area min-h-0 flex-1 scroll-pt-16 px-5 pb-6">
         <ErrorBoundary
           resetKey={open}
           fallback={<p role="alert" className="text-muted">This panel stopped working. Close it and open it again to retry.</p>}

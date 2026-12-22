@@ -90,7 +90,7 @@ describe('TimeScrubber track', () => {
   it('says whether a time is recorded or projected', () => {
     dock();
     expect(slider()).toHaveAttribute('aria-valuetext', '18:58 UTC, recorded');
-    expect(screen.getByRole('button', { name: 'Go to recording' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Go to recording' })).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.change(slider(), { target: { value: String(Date.UTC(2026, 10, 8, 19, 10)) } });
     expect(slider()).toHaveAttribute('aria-valuetext', '19:10 UTC, projected');

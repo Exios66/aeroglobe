@@ -134,6 +134,8 @@ export function SearchBar() {
       title: hit.code,
       detail: [hit.name, countryName(hit.country)].filter(Boolean).join(', '),
       choose: () => {
+        // The opening title would lie over the place, and the camera would leave room for it.
+        useUiStore.getState().setIntroOpen(false);
         useGlobeApi.getState().api?.flyOver({ longitude: hit.longitude, latitude: hit.latitude, height: AIRPORT_VIEW_HEIGHT_M });
         setQuery(hit.code);
         setAirport(hit);

@@ -36,6 +36,19 @@ describe('FlightCard accessibility', () => {
     expect(row).toHaveFocus();
   });
 
+  it('keeps the flight on Escape while a drawer covers the card', async () => {
+    useFlightStore.getState().setFlights(states);
+    const page = (cardShown: boolean) => <div className="shell" data-card={cardShown || undefined}><FlightCard /></div>;
+    const { rerender } = render(page(false));
+    select(0);
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await userEvent.keyboard('{Escape}');
+    expect(useFlightStore.getState().selectedFlightId).toBe(states[0].icao24);
+    rerender(page(true));
+    await userEvent.keyboard('{Escape}');
+    expect(useFlightStore.getState().selectedFlightId).toBeNull();
+  });
+
   it('renames itself and keeps focus when another flight is chosen', () => {
     renderPage();
     select(0);

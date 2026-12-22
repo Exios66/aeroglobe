@@ -135,6 +135,7 @@ select {
   [aria-pressed='true'],
   button[aria-expanded='true'],
   [role='option'][aria-selected='true'],
+  button[aria-current='true'],
   [role='switch'][aria-checked='true'] > :last-child {
     forced-color-adjust: none;
     border-color: Highlight !important;
@@ -143,7 +144,7 @@ select {
     color: HighlightText !important;
   }
 
-  :is(label:has(:checked), [aria-pressed='true'], button[aria-expanded='true'], [role='option'][aria-selected='true']) * {
+  :is(label:has(:checked), [aria-pressed='true'], button[aria-expanded='true'], [role='option'][aria-selected='true'], button[aria-current='true']) * {
     border-color: HighlightText !important;
     background-color: transparent !important;
     color: HighlightText !important;

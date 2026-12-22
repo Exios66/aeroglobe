@@ -42,7 +42,7 @@ describe('FlightList', () => {
     expect(screen.getByText('UAL0000')).toBeInTheDocument();
     expect(screen.queryByText('UAL0100')).not.toBeInTheDocument();
     expect(rows()).toHaveLength(100);
-    expect(screen.getByLabelText('Previous flights')).toBeDisabled();
+    expect(screen.getByLabelText('Previous flights')).toHaveAttribute('aria-disabled', 'true');
 
     await user.click(screen.getByLabelText('Next flights'));
     expect(screen.getByText('101–200 of 250')).toBeInTheDocument();
@@ -53,7 +53,31 @@ describe('FlightList', () => {
     await user.click(screen.getByLabelText('Next flights'));
     expect(screen.getByText('201–250 of 250')).toBeInTheDocument();
     expect(rows()).toHaveLength(50);
-    expect(screen.getByLabelText('Next flights')).toBeDisabled();
+    expect(screen.getByLabelText('Next flights')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps the keyboard where it was when a page button reaches the end, and ignores another press', async () => {
+    const user = userEvent.setup();
+    useFlightStore.getState().setFlights(Array.from({ length: 150 }, (_, index) => aircraft(index)));
+    render(<FlightList />);
+    const next = screen.getByLabelText('Next flights');
+    next.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('101–150 of 150')).toBeInTheDocument();
+    expect(next).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('101–150 of 150')).toBeInTheDocument();
+  });
+
+  it('moves the keyboard to the drawer heading when clearing the filters removes the button', async () => {
+    const user = userEvent.setup();
+    useFlightStore.getState().setFlights([aircraft(1)]);
+    useFilterStore.getState().setFilter({ searchQuery: 'NOSUCHFLIGHT' });
+    render(<FlightList />);
+    screen.getByRole('button', { name: 'Clear all filters' }).focus();
+    await user.keyboard('{Enter}');
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Traffic' })).toHaveFocus();
   });
 
   it('searches flights beyond the current page and returns filters to their first page', async () => {
@@ -73,7 +97,7 @@ describe('FlightList', () => {
 
     act(() => useFilterStore.getState().resetFilters());
     expect(screen.getByText('1–100 of 250')).toBeInTheDocument();
-    expect(screen.getByLabelText('Previous flights')).toBeDisabled();
+    expect(screen.getByLabelText('Previous flights')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('sorts by altitude, speed or callsign and puts faulty altitudes last', async () => {

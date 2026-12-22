@@ -181,6 +181,8 @@
   .flight-card {
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* Keeps a control reached with the keyboard out from under the camera buttons. */
+    scroll-padding-bottom: 4rem;
   }
 
   .flight-card > .scroll-area {

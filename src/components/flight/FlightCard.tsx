@@ -102,7 +102,8 @@ function Card({ flight: loaded }: { flight: Flight }) {
   }, [icao24]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') selectFlight(null);
+      // Behind a drawer the card is only waiting for it to close.
+      if (event.key === 'Escape' && !document.querySelector('.shell:not([data-card])')) selectFlight(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

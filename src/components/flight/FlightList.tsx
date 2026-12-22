@@ -13,7 +13,7 @@ import { REGION_LABELS } from '../../utils/constants';
 import { getRegionForCoordinates, isPlausibleAltitude, metersToFeet } from '../../utils/geo';
 import { ALTITUDE_TONE } from '../ui/altitudeTone';
 import { Button } from '../ui/Button';
-import { Drawer } from '../ui/Drawer';
+import { Drawer, focusDrawerHeading } from '../ui/Drawer';
 import { IconButton } from '../ui/IconButton';
 import { Segmented } from '../ui/Segmented';
 import { useSimulated } from './useSimulated';
@@ -100,7 +100,10 @@ export function FlightList() {
       {sorted.length === 0 ? (
         <div className="py-2">
           <p>{total === 0 ? 'No aircraft are on the globe.' : 'No aircraft pass the current filters.'}</p>
-          {total > 0 && <Button className="mt-3" onClick={resetFilters}>Clear all filters</Button>}
+          {total > 0 && <Button className="mt-3" onClick={() => {
+            resetFilters();
+            focusDrawerHeading('traffic');
+          }}>Clear all filters</Button>}
         </div>
       ) : (
         <>
