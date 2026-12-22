@@ -43,12 +43,12 @@ describe('useSearch', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('continues to use the API in development', async () => {
-    vi.stubEnv('PROD', false);
+  it('asks the API when one is configured', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test');
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [], source: 'opensky' }) });
     vi.stubGlobal('fetch', fetch);
     const { result } = renderHook(() => useSearch('QQE935'), { wrapper });
     await waitFor(() => expect(result.current.source).toBe('opensky'));
-    expect(fetch).toHaveBeenCalledWith('/api/search?q=QQE935');
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/search\?q=QQE935$/));
   });
 });

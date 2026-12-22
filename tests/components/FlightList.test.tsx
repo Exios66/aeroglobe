@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FlightList } from '../../src/components/flight/FlightList';
 import { useFilterStore } from '../../src/store/filterStore';
 import { useFlightStore } from '../../src/store/flightStore';
@@ -22,12 +22,15 @@ function aircraft(index: number): AircraftState {
   };
 }
 
+const rows = () => document.querySelectorAll('li button');
+
 describe('FlightList', () => {
+  beforeEach(() => useUiStore.setState({ drawer: 'traffic' }));
   afterEach(() => {
     cleanup();
     useFlightStore.setState({ flights: new Map(), selectedFlightId: null, lastUpdated: null });
     useFilterStore.getState().resetFilters();
-    useUiStore.setState({ sidebarOpen: true });
+    useUiStore.setState({ drawer: null });
   });
 
   it('keeps rows bounded while paging through the full traffic set and selecting a later flight', async () => {
@@ -38,7 +41,7 @@ describe('FlightList', () => {
     expect(screen.getByText('250 aircraft')).toBeInTheDocument();
     expect(screen.getByText('UAL0000')).toBeInTheDocument();
     expect(screen.queryByText('UAL0100')).not.toBeInTheDocument();
-    expect(document.querySelectorAll('aside button')).toHaveLength(103);
+    expect(rows()).toHaveLength(100);
     expect(screen.getByLabelText('Previous flights')).toBeDisabled();
 
     await user.click(screen.getByLabelText('Next flights'));
@@ -49,7 +52,7 @@ describe('FlightList', () => {
 
     await user.click(screen.getByLabelText('Next flights'));
     expect(screen.getByText('201–250 of 250')).toBeInTheDocument();
-    expect(document.querySelectorAll('aside button')).toHaveLength(53);
+    expect(rows()).toHaveLength(50);
     expect(screen.getByLabelText('Next flights')).toBeDisabled();
   });
 
@@ -60,16 +63,54 @@ describe('FlightList', () => {
     await user.click(screen.getByLabelText('Next flights'));
 
     act(() => useFilterStore.getState().setFilter({ searchQuery: 'UNIQUEJET' }));
-    expect(screen.getByText('1 aircraft')).toBeInTheDocument();
+    expect(screen.getByText('1 of 250 aircraft')).toBeInTheDocument();
     expect(screen.getByText('UNIQUEJET')).toBeInTheDocument();
     expect(screen.queryByLabelText('Next flights')).not.toBeInTheDocument();
 
     act(() => useFilterStore.getState().setFilter({ searchQuery: 'UAL00' }));
     expect(screen.getByText('UAL0000')).toBeInTheDocument();
-    expect(document.querySelectorAll('aside button').length).toBeLessThanOrEqual(103);
+    expect(rows()).toHaveLength(100);
 
     act(() => useFilterStore.getState().resetFilters());
     expect(screen.getByText('1–100 of 250')).toBeInTheDocument();
     expect(screen.getByLabelText('Previous flights')).toBeDisabled();
+  });
+
+  it('sorts by altitude, speed or callsign and puts faulty altitudes last', async () => {
+    const user = userEvent.setup();
+    useFlightStore.getState().setFlights([
+      { ...aircraft(1), callsign: 'BBB1', baroAltitude: 37_860, velocity: 200 },
+      { ...aircraft(2), callsign: 'CCC1', baroAltitude: 11_000, velocity: 100 },
+      { ...aircraft(3), callsign: 'AAA1', baroAltitude: 3000, velocity: 300 },
+    ]);
+    render(<FlightList />);
+    const order = () => [...rows()].map((row) => row.textContent?.slice(0, 4));
+    expect(order()).toEqual(['CCC1', 'AAA1', 'BBB1']);
+    await user.click(screen.getByRole('radio', { name: 'Speed' }));
+    expect(order()).toEqual(['AAA1', 'BBB1', 'CCC1']);
+    await user.click(screen.getByRole('radio', { name: 'Callsign' }));
+    expect(order()).toEqual(['AAA1', 'BBB1', 'CCC1']);
+  });
+
+  it('marks the selected flight and describes unknown ones without inventing anything', () => {
+    useFlightStore.getState().setFlights([
+      { ...aircraft(1), callsign: null, originCountry: '' },
+      { ...aircraft(2), callsign: 'N1', originCountry: '', longitude: -35, latitude: 30 },
+    ]);
+    useFlightStore.getState().selectFlight('000001');
+    render(<FlightList />);
+    const [first, second] = rows();
+    expect(first).toHaveAttribute('aria-current', 'true');
+    expect(first).toHaveTextContent('Over North America');
+    expect(second).toHaveTextContent('Over open ocean');
+    expect(document.body.textContent).not.toMatch(/undefined|null|NaN/);
+  });
+
+  it('offers to clear the filters when nothing passes them', async () => {
+    useFlightStore.getState().setFlights([aircraft(1)]);
+    useFilterStore.getState().setFilter({ searchQuery: 'ZZZ' });
+    render(<FlightList />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(rows()).toHaveLength(1);
   });
 });

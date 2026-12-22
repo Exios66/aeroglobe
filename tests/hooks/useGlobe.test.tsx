@@ -1,276 +1,198 @@
-import { act, renderHook } from '@testing-library/react';
-import type { Viewer } from 'cesium';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { JulianDate, type Viewer } from 'cesium';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useGlobeApi } from '../../src/globe/globeApi';
 import { useGlobe } from '../../src/hooks/useGlobe';
-import { useFlightStore, useUiStore } from '../../src/store';
-import type { AircraftState, FlightDetail } from '../../src/types/flight';
-import { clearFlightPaths, drawFlightPath } from '../../src/globe/paths';
-import { flyToFlight } from '../../src/globe/camera';
+import { useFlightStore, useSettingsStore, useUiStore } from '../../src/store';
+import type { Flight } from '../../src/types/flight';
 
-vi.mock('../../src/globe/entities', () => ({
-  syncAircraftEntities: vi.fn(),
-  getFlightIdFromEntity: vi.fn(),
+const parts = vi.hoisted(() => {
+  const part = (...methods: string[]) => Object.fromEntries([...methods, 'destroy'].map((name) => [name, vi.fn()]));
+  return {
+    environment: part('update'),
+    quality: part('setMode'),
+    airports: part('setAirports', 'setShown', 'setTheme'),
+    zones: part('show', 'setTheme'),
+    logbook: part('show', 'setTheme'),
+    selection: part('show'),
+    fleet: part('setFleet', 'setVisible', 'setSelected', 'setHovered', 'setStyle', 'update', 'pick'),
+    director: part('flyTo', 'flyToFlight', 'setReducedMotion', 'setAutoRotate', 'setFollow', 'update'),
+    inputs: new Map<number, (event: unknown) => void>(),
+  };
+});
+vi.mock('../../src/globe/environment', () => ({ createEnvironment: () => parts.environment, globeCredits: () => [] }));
+vi.mock('../../src/globe/quality', () => ({ createQualityGovernor: () => parts.quality }));
+vi.mock('../../src/globe/airportLayer', () => ({ createAirportLayer: () => parts.airports }));
+vi.mock('../../src/globe/tzLayer', () => ({ createTzLayer: () => parts.zones }));
+vi.mock('../../src/globe/logbookArcs', () => ({ createLogbookArcs: () => parts.logbook }));
+vi.mock('../../src/globe/selectionLayer', () => ({ createSelectionLayer: () => parts.selection }));
+vi.mock('../../src/globe/fleetLayer', () => ({ createFleetLayer: () => parts.fleet }));
+vi.mock('../../src/globe/cameraDirector', () => ({ createCameraDirector: () => parts.director }));
+vi.mock('cesium', async (load) => ({
+  ...await load<typeof import('cesium')>(),
+  ScreenSpaceEventHandler: class {
+    setInputAction(action: (event: unknown) => void, type: number) { parts.inputs.set(type, action); }
+    destroy() {}
+  },
 }));
-vi.mock('../../src/globe/layers', () => ({
-  applyDarkSkin: vi.fn(),
-  applyLightSkin: vi.fn(),
-}));
-vi.mock('../../src/globe/paths', () => ({
-  drawFlightPath: vi.fn(),
-  clearFlightPaths: vi.fn(),
-}));
-vi.mock('../../src/globe/camera', () => ({
-  flyToFlight: vi.fn(),
-}));
-vi.mock('../../src/globe/trails', () => ({ syncFlightTrails: vi.fn(), clearFlightTrails: vi.fn() }));
 
-const baseState: AircraftState = {
-  icao24: 'a',
-  callsign: 'AAA1',
-  originCountry: 'US',
-  longitude: 10,
-  latitude: 20,
-  baroAltitude: 10000,
-  velocity: 200,
-  trueTrack: 90,
-  onGround: false,
-  lastContact: 0,
+const START = 1_700_000_000;
+const END = START + 300;
+const track = [
+  { longitude: 10, latitude: 20, altitude: 1000, timestamp: START },
+  { longitude: 11, latitude: 21, altitude: 1100, timestamp: END },
+];
+const A: Flight = {
+  icao24: 'a', callsign: 'AAA1', originCountry: 'US', longitude: 10, latitude: 20, baroAltitude: 10000,
+  velocity: 200, trueTrack: 90, onGround: false, lastContact: END, track,
 };
-const A = baseState;
-const B: AircraftState = { ...baseState, icao24: 'b', callsign: 'BBB2', longitude: 30 };
+const B: Flight = { ...A, icao24: 'b', callsign: 'BBB2', longitude: 30 };
 
-const detail: FlightDetail = {
-  flightNumber: 'AA1',
-  airline: 'Test Air',
-  airlineIata: 'TA',
-  originIata: 'AAA',
-  originCity: 'Alpha',
-  destinationIata: 'BBB',
-  destinationCity: 'Beta',
-  departureTime: '2026-01-01T00:00:00Z',
-  arrivalTime: '2026-01-01T02:00:00Z',
-  status: 'active',
-  aircraftType: 'A320',
-  registration: 'N1',
-  routeCoordinates: [],
-};
-
-const viewer = {
-  screenSpaceEventHandler: { setInputAction: vi.fn(), removeInputAction: vi.fn() },
-  camera: { moveEnd: { addEventListener: vi.fn(() => vi.fn()) } },
-  clock: { onTick: { addEventListener: vi.fn(() => vi.fn()) } },
-  entities: { getById: vi.fn() },
-} as unknown as Viewer;
-
-afterEach(() => {
-  act(() => {
-    useFlightStore.setState({ flights: new Map(), selectedFlightId: null });
+function makeViewer() {
+  const ticks = new Set<() => void>();
+  const frames = new Set<() => void>();
+  const on = (set: Set<() => void>) => ({
+    addEventListener: (fn: () => void) => { set.add(fn); return () => set.delete(fn); },
   });
+  const clock = {
+    currentTime: JulianDate.fromDate(new Date(0)), startTime: undefined, stopTime: undefined,
+    clockRange: undefined, multiplier: 0, shouldAnimate: false, onTick: on(ticks),
+  };
+  return {
+    clock,
+    scene: { canvas: document.createElement('canvas'), requestRender: vi.fn(), preUpdate: on(frames) },
+    isDestroyed: () => false,
+    /** Moves the clock as Cesium would, then draws. */
+    advanceTo(seconds: number) {
+      clock.currentTime = JulianDate.fromDate(new Date(seconds * 1000));
+      ticks.forEach((fn) => fn());
+      frames.forEach((fn) => fn());
+    },
+    frame: () => frames.forEach((fn) => fn()),
+  };
+}
+
+let viewer: ReturnType<typeof makeViewer>;
+const mount = () => renderHook(() => useGlobe(viewer as unknown as Viewer));
+const clockSeconds = () => JulianDate.toDate(viewer.clock.currentTime).getTime() / 1000;
+
+beforeEach(() => {
   vi.clearAllMocks();
+  parts.zones.show.mockResolvedValue(0);
+  parts.inputs.clear();
+  viewer = makeViewer();
+  useUiStore.setState(useUiStore.getInitialState(), true);
+  useSettingsStore.getState().resetSettings();
+  useFlightStore.setState({ selectedFlightId: null });
+  useFlightStore.getState().setFlights([A, B]);
 });
 
-describe('useGlobe camera', () => {
-  it('draws detail arriving after selection without flying again or redrawing on polls', () => {
-    useFlightStore.getState().setFlights([A]);
-    useFlightStore.getState().selectFlight('a');
-    renderHook(() => useGlobe(viewer));
-    expect(drawFlightPath).not.toHaveBeenCalled();
+afterEach(cleanup);
 
-    act(() => useFlightStore.getState().setFlightDetail('a', detail));
-    expect(drawFlightPath).toHaveBeenCalledExactlyOnceWith(viewer, expect.objectContaining({ detail }));
-    act(() => useFlightStore.getState().setFlights([{ ...A, latitude: 21 }]));
-    expect(drawFlightPath).toHaveBeenCalledTimes(1);
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
+describe('useGlobe scene', () => {
+  it('publishes the camera while mounted and destroys every part afterwards', () => {
+    const { unmount } = mount();
+    expect(useGlobeApi.getState().api).toBe(parts.director);
+    unmount();
+    expect(useGlobeApi.getState().api).toBeNull();
+    for (const part of [parts.environment, parts.quality, parts.airports, parts.zones, parts.logbook, parts.selection, parts.fleet, parts.director]) {
+      expect(part.destroy).toHaveBeenCalledTimes(1);
+    }
   });
 
-  it('flies to the latest polled coordinates when the viewer becomes available', () => {
-    useFlightStore.getState().setFlights([A]);
-    useFlightStore.getState().selectFlight('a');
-    const { rerender } = renderHook(({ v }: { v: Viewer | null }) => useGlobe(v), {
-      initialProps: { v: null as Viewer | null },
-    });
-    act(() => useFlightStore.getState().setFlights([{ ...A, latitude: 25 }]));
-    expect(flyToFlight).not.toHaveBeenCalled();
-    rerender({ v: viewer });
-    expect(flyToFlight).toHaveBeenCalledExactlyOnceWith(viewer, expect.objectContaining({ latitude: 25 }));
+  it('flies once per selection, not on every refresh of the data', () => {
+    mount();
+    act(() => useFlightStore.getState().selectFlight('a'));
+    act(() => useFlightStore.getState().setFlights([{ ...A, latitude: 21 }, B]));
+    expect(parts.director.flyToFlight).toHaveBeenCalledExactlyOnceWith('a');
+    act(() => useFlightStore.getState().selectFlight('b'));
+    expect(parts.director.flyToFlight).toHaveBeenLastCalledWith('b');
   });
 
-  it('clears the path on deselection without moving the camera', () => {
-    useFlightStore.getState().setFlights([A]);
-    useFlightStore.getState().selectFlight('a');
-    useFlightStore.getState().setFlightDetail('a', detail);
-    renderHook(() => useGlobe(viewer));
-    vi.mocked(clearFlightPaths).mockClear();
+  it('stops following when the selection is cleared', () => {
+    mount();
+    act(() => useFlightStore.getState().selectFlight('a'));
+    act(() => useUiStore.getState().setFollowMode('chase'));
+    expect(parts.director.setFollow).toHaveBeenLastCalledWith('chase', 0);
     act(() => useFlightStore.getState().selectFlight(null));
-    expect(clearFlightPaths).toHaveBeenCalledExactlyOnceWith(viewer);
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().followMode).toBe('free');
+    expect(parts.director.setFollow).toHaveBeenLastCalledWith('free', -1);
   });
 
-  it('flies once per selection, not per poll', () => {
-    act(() => {
-      useFlightStore.getState().setFlights([A]);
-      useFlightStore.getState().selectFlight('a');
-    });
-    renderHook(() => useGlobe(viewer));
-
-    act(() => {
-      useFlightStore.getState().setFlights([{ ...A, latitude: A.latitude + 0.1 }]);
-    });
-    act(() => {
-      useFlightStore.getState().setFlights([{ ...A, latitude: A.latitude + 0.2 }]);
-    });
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      useFlightStore.getState().setFlights([A, B]);
-      useFlightStore.getState().selectFlight('b');
-    });
-    expect(flyToFlight).toHaveBeenCalledTimes(2);
+  it('selects the aircraft under a click and keeps the selection when empty sky is clicked', () => {
+    mount();
+    const click = [...parts.inputs.values()][0];
+    parts.fleet.pick.mockReturnValue('b');
+    act(() => click({ position: {} }));
+    expect(useFlightStore.getState().selectedFlightId).toBe('b');
+    parts.fleet.pick.mockReturnValue(null);
+    act(() => click({ position: {} }));
+    expect(useFlightStore.getState().selectedFlightId).toBe('b');
   });
 
-  it('redraws the path when the detail object is replaced while still present', () => {
-    act(() => {
-      useFlightStore.getState().setFlights([A]);
-      useFlightStore.getState().selectFlight('a');
-      useFlightStore.getState().setFlightDetail('a', detail);
-    });
-    renderHook(() => useGlobe(viewer));
-    expect(drawFlightPath).toHaveBeenCalledTimes(1);
-    act(() => useFlightStore.getState().setFlights([{ ...A, latitude: 22 }]));
-    expect(drawFlightPath).toHaveBeenCalledTimes(1);
-    const next = { ...detail, routeCoordinates: [[1, 2]] } as unknown as FlightDetail;
-    act(() => useFlightStore.getState().setFlightDetail('a', next));
-    expect(drawFlightPath).toHaveBeenCalledTimes(2);
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
-  });
-
-  it('flies again when the selected flight is removed and then restored', () => {
-    act(() => {
-      useFlightStore.getState().setFlights([A]);
-      useFlightStore.getState().selectFlight('a');
-    });
-    renderHook(() => useGlobe(viewer));
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
-    act(() => useFlightStore.getState().setFlights([B]));
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
-    act(() => useFlightStore.getState().setFlights([A, B]));
-    expect(flyToFlight).toHaveBeenCalledTimes(2);
-    act(() => useFlightStore.getState().setFlights([{ ...A, latitude: 30 }, B]));
-    expect(flyToFlight).toHaveBeenCalledTimes(2);
-  });
-
-  it('clears paths when the selected flight disappears', () => {
-    act(() => {
-      useFlightStore.getState().setFlights([A]);
-      useFlightStore.getState().selectFlight('a');
-      useFlightStore.getState().setFlightDetail('a', detail);
-    });
-    renderHook(() => useGlobe(viewer));
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
-    vi.mocked(clearFlightPaths).mockClear();
-
-    act(() => {
-      useFlightStore.getState().setFlights([]);
-    });
-    expect(clearFlightPaths).toHaveBeenCalled();
-    expect(flyToFlight).toHaveBeenCalledTimes(1);
+  it('evaluates the fleet only when the time or the picture changed', () => {
+    mount();
+    viewer.frame();
+    expect(parts.fleet.update).toHaveBeenCalledTimes(1);
+    viewer.frame();
+    expect(parts.fleet.update).toHaveBeenCalledTimes(1);
+    expect(parts.director.update).toHaveBeenLastCalledWith(null);
+    act(() => viewer.advanceTo(END + 5));
+    expect(parts.fleet.update).toHaveBeenCalledTimes(2);
   });
 });
 
-describe('useGlobe playback clock', () => {
-  it('uses the selected speed and ignores clock-published time updates', () => {
-    const writes: unknown[] = [];
-    let tick = () => {};
-    const clock = {
-      multiplier: 0,
-      shouldAnimate: false,
-      startTime: undefined as unknown,
-      stopTime: undefined as unknown,
-      clockRange: undefined as unknown,
-      current: undefined as unknown,
-      set currentTime(value: unknown) {
-        writes.push(value);
-        this.current = value;
-      },
-      get currentTime() {
-        return this.current;
-      },
-      onTick: {
-        addEventListener: (fn: () => void) => {
-          tick = fn;
-          return () => {};
-        },
-      },
-    };
-    const localViewer = {
-      ...viewer,
-      clock,
-      entities: { getById: vi.fn() },
-    } as unknown as Viewer;
-    act(() => {
-      useUiStore.setState({ playbackSpeed: 60, playbackTime: null, playbackPlaying: false });
-      useFlightStore.getState().setFlights([{
-        ...A,
-        track: [
-          { longitude: 10, latitude: 20, altitude: 1000, timestamp: 1_700_000_000 },
-          { longitude: 11, latitude: 21, altitude: 1100, timestamp: 1_700_000_300 },
-        ],
-      }]);
-    });
-    renderHook(() => useGlobe(localViewer));
-    expect(clock.multiplier).toBe(60);
-    const afterSeek = writes.length;
-    expect(afterSeek).toBeGreaterThan(0);
-
-    act(() => useUiStore.getState().setPlaybackSpeed(300));
-    expect(clock.multiplier).toBe(300);
-    expect(writes).toHaveLength(afterSeek);
-
-    act(() => useUiStore.setState({ playbackPlaying: true }));
-    const beforeTick = writes.length;
-    act(() => tick());
-    expect(writes).toHaveLength(beforeTick);
-    act(() => useUiStore.setState({ playbackPlaying: false, playbackSpeed: 60, playbackTime: null }));
+describe('useGlobe clock', () => {
+  it('opens on the last observation when motion is projected beyond it', () => {
+    mount();
+    expect(clockSeconds()).toBe(END);
+    expect(useUiStore.getState().timeWindow).toEqual({ start: START * 1000, recordedEnd: END * 1000, end: (END + 3600) * 1000 });
   });
 
-  it('keeps the running clock when only the visible tracks are replaced', () => {
-    const writes: unknown[] = [];
-    const clock = {
-      multiplier: 1,
-      shouldAnimate: false,
-      startTime: undefined as unknown,
-      stopTime: undefined as unknown,
-      clockRange: undefined as unknown,
-      current: undefined as unknown,
-      set currentTime(value: unknown) {
-        writes.push(value);
-        this.current = value;
-      },
-      get currentTime() {
-        return this.current;
-      },
-      onTick: { addEventListener: () => () => {} },
-    };
-    const localViewer = { ...viewer, clock, entities: { getById: vi.fn() } } as unknown as Viewer;
-    const track = [
-      { longitude: 10, latitude: 20, altitude: 1000, timestamp: 1_700_000_000 },
-      { longitude: 11, latitude: 21, altitude: 1100, timestamp: 1_700_000_300 },
-    ];
-    act(() => {
-      useUiStore.setState({ playbackTime: new Date(1_700_000_100_000), playbackPlaying: true, playbackSpeed: 60 });
-      useFlightStore.getState().setFlights([{ ...A, track }]);
-    });
-    renderHook(() => useGlobe(localViewer));
-    const afterSeek = writes.length;
-    act(() => useFlightStore.getState().setFlights([{ ...A, latitude: 22, track }]));
-    expect(writes).toHaveLength(afterSeek);
-    expect(clock.shouldAnimate).toBe(true);
+  it('opens on the first observation when only the recording is shown', () => {
+    useSettingsStore.getState().setSettings({ projectMotion: false });
+    mount();
+    expect(clockSeconds()).toBe(START);
+    expect(useUiStore.getState().timeWindow?.end).toBe(END * 1000);
+  });
 
-    act(() => useFlightStore.getState().setFlights([{ ...A, track: [] }]));
-    expect(clock.shouldAnimate).toBe(false);
-    act(() => useUiStore.setState({ playbackTime: null }));
-    act(() => useFlightStore.getState().setFlights([{ ...A, track }]));
-    expect(writes.length).toBeGreaterThan(afterSeek);
-    act(() => useUiStore.setState({ playbackPlaying: false, playbackTime: null }));
+  it('keeps the time when the same recording is refreshed', () => {
+    mount();
+    act(() => useUiStore.getState().seek((START + 100) * 1000));
+    expect(clockSeconds()).toBe(START + 100);
+    act(() => useFlightStore.getState().setFlights([A, B]));
+    expect(clockSeconds()).toBe(START + 100);
+  });
+
+  it('follows play, pause and speed without moving the clock', () => {
+    mount();
+    act(() => useUiStore.setState({ playbackPlaying: true, playbackSpeed: 60 }));
+    expect(viewer.clock).toMatchObject({ multiplier: 60, shouldAnimate: true });
+    act(() => useUiStore.setState({ playbackPlaying: false, playbackSpeed: 300 }));
+    expect(viewer.clock).toMatchObject({ multiplier: 300, shouldAnimate: false });
+    expect(clockSeconds()).toBe(END);
+  });
+
+  it('stops at the end, or starts again when loop is on', () => {
+    useSettingsStore.getState().setSettings({ loop: false });
+    mount();
+    act(() => useUiStore.getState().setPlaybackPlaying(true));
+    act(() => viewer.advanceTo(END + 3600));
+    expect(useUiStore.getState().playbackPlaying).toBe(false);
+
+    act(() => useSettingsStore.getState().setSettings({ loop: true }));
+    act(() => useUiStore.getState().setPlaybackPlaying(true));
+    act(() => viewer.advanceTo(END + 3600));
+    expect(useUiStore.getState().playbackPlaying).toBe(true);
+    expect(clockSeconds()).toBe(END);
+  });
+
+  it('runs on into the next recorded hour', () => {
+    useUiStore.setState({ loadedHour: 4, dayHours: [0, 0, 0, 0, 2, 7] });
+    mount();
+    expect(useUiStore.getState().timeWindow?.end).toBe(END * 1000);
+    act(() => useUiStore.getState().setPlaybackPlaying(true));
+    act(() => viewer.advanceTo(END));
+    expect(useUiStore.getState()).toMatchObject({ selectedHour: 5, pendingSeek: { time: new Date(END * 1000), playing: true } });
   });
 });

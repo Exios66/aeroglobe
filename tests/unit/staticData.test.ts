@@ -29,11 +29,11 @@ describe('dataBaseUrl', () => {
 });
 
 describe('buildFlightDetail', () => {
-  const { flights, catalog } = staticDataFixtures();
+  const { flights } = staticDataFixtures();
   const record = flights.flights[0];
 
   it('resolves airport cities, coordinates, airline, and route from the reference rows', () => {
-    const detail = buildFlightDetail(record, catalog.days[0], airports, airlines);
+    const detail = buildFlightDetail(record, airports, airlines);
     expect(detail).toMatchObject({
       flightNumber: 'UAL1',
       airline: 'United Airlines',
@@ -47,19 +47,26 @@ describe('buildFlightDetail', () => {
     expect(detail.routeCoordinates).toHaveLength(2);
   });
 
-  it('falls back to placeholders when the airports and airline are unknown', () => {
+  it('leaves unknown airports and airlines empty rather than inventing a placeholder', () => {
     const detail = buildFlightDetail(
       { ...record, dep: { ...record.dep, ap: null }, arr: { ...record.arr, ap: null }, al: null },
-      catalog.days[0],
       new Map(),
       new Map(),
     );
-    expect(detail).toMatchObject({ originIata: '—', originCity: 'Unknown', airline: 'Unknown airline' });
+    expect(detail).toMatchObject({ originIata: '', originCity: '', airline: '' });
+    expect(detail.routeCoordinates).toEqual([]);
+  });
+
+  it('does not turn a short recording beside an airport into a route', () => {
+    const passing = { ...record, km: 1, dep: { ...record.dep, ap: 'KDEN' }, arr: { ...record.arr, ap: 'KDEN' } };
+    const detail = buildFlightDetail(passing, airports, airlines);
+    expect(detail).toMatchObject({ originIata: '', destinationIata: '', nearAirport: { icao: 'KDEN', iata: 'DEN' } });
+    expect(detail.originCoordinates).toBeUndefined();
     expect(detail.routeCoordinates).toEqual([]);
   });
 
   it('keeps an explicit transport in the detail even without reference rows', () => {
-    const detail = buildFlightDetail({ ...record, ty: 'B738', r: 'N12345' }, catalog.days[0], airports, airlines);
+    const detail = buildFlightDetail({ ...record, ty: 'B738', r: 'N12345' }, airports, airlines);
     expect(detail).toMatchObject({ aircraftType: 'B738', registration: 'N12345' });
   });
 
@@ -68,13 +75,13 @@ describe('buildFlightDetail', () => {
       ['KORD', ['KORD', 'ORD', "Chicago O'Hare", 'Chicago', 'US', 41.98, -87.9, 672, 'America/Chicago']],
       ['KDEN', ['KDEN', 'DEN', 'Denver International', 'Denver', 'US', 39.86, -104.67, 5433, 'America/Denver']],
     ]);
-    const detail = buildFlightDetail(record, catalog.days[0], airportsWithTz, airlines);
+    const detail = buildFlightDetail(record, airportsWithTz, airlines);
     expect(detail.originTz).toBe('America/Chicago');
     expect(detail.destinationTz).toBe('America/Denver');
   });
 
   it('leaves the time zones unset when the airports are unknown', () => {
-    const detail = buildFlightDetail(record, catalog.days[0], new Map(), airlines);
+    const detail = buildFlightDetail(record, new Map(), airlines);
     expect(detail.originTz).toBeUndefined();
     expect(detail.destinationTz).toBeUndefined();
   });

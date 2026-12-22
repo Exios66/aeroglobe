@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { AircraftHistoryPanel } from '../../src/components/flight/AircraftHistoryPanel';
 import type { FlightRecord } from '../../src/services/staticData';
 import { useCatalogStore } from '../../src/store/catalogStore';
@@ -24,6 +24,8 @@ function record(id: string, icao24: string, depT: number, dep: string, arr: stri
 }
 
 describe('AircraftHistoryPanel', () => {
+  afterEach(cleanup);
+
   it('lists the airframes indexed flights and hides itself when there are none', () => {
     const history = [
       record('2026-10-12/abc123/1', 'abc123', 1760230000, 'KORD', 'KDEN'),
@@ -32,7 +34,7 @@ describe('AircraftHistoryPanel', () => {
     useCatalogStore.setState({ records: history, airports: new Map(), airlines: new Map(), dayDate: '2026-10-12' });
     const first = render(<AircraftHistoryPanel icao24="abc123" />);
     expect(screen.getByRole('region', { name: 'Aircraft history' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button')).toHaveLength(3); // two rows + show/hide
+    expect(screen.getAllByRole('button')).toHaveLength(2);
     first.unmount();
     useCatalogStore.setState({ records: [] });
     render(<AircraftHistoryPanel icao24="abc123" />);
@@ -62,8 +64,15 @@ describe('AircraftHistoryPanel', () => {
     render(<AircraftHistoryPanel icao24="abc123" />);
     const rows = within(screen.getByRole('region', { name: 'Aircraft history' })).getAllByRole('listitem');
     expect(rows).toHaveLength(2);
-    const activeClass = (row: HTMLElement) => /(^| )bg-white\/5( |$)/.test(within(row).getByRole('button').className);
-    expect(activeClass(rows[1])).toBe(true);
-    expect(activeClass(rows[0])).toBe(false);
+    expect(within(rows[1]).getByRole('button')).toHaveAttribute('aria-current', 'true');
+    expect(within(rows[0]).getByRole('button')).not.toHaveAttribute('aria-current');
+  });
+
+  it('says which end is known when the other is not', () => {
+    const partial = record('2026-10-12/abc123/1', 'abc123', 1760230000, 'KORD', '');
+    partial.arr.ap = null;
+    useCatalogStore.setState({ records: [partial], airports: new Map(), airlines: new Map(), dayDate: '2026-10-12' });
+    render(<AircraftHistoryPanel icao24="abc123" />);
+    expect(screen.getByRole('button', { name: /^From KORD/ })).toBeInTheDocument();
   });
 });

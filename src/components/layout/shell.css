@@ -1,0 +1,113 @@
+/*
+ * The globe's free area is what the drawer and the flight card leave uncovered. Everything drawn
+ * over the globe is laid out inside it, so nothing is hidden when a panel opens.
+ */
+.shell {
+  --drawer: 22rem;
+  --card: 24rem;
+  --tour: 25rem;
+  --free-left: var(--rail);
+  --free-right: 0px;
+  --phone-bars: calc(var(--rail) + var(--dock) + env(safe-area-inset-bottom));
+}
+
+.shell[data-drawer] {
+  --free-left: calc(var(--rail) + var(--drawer));
+}
+
+.shell[data-card] {
+  --free-right: var(--card);
+}
+
+.globe-area {
+  position: absolute;
+  inset: 0 0 var(--dock) var(--rail);
+}
+
+.over-globe {
+  left: var(--free-left);
+  right: var(--free-right);
+  transition: left 200ms ease-out, right 200ms ease-out;
+}
+
+.view-controls {
+  position: absolute;
+  bottom: var(--dock);
+  right: var(--free-right);
+  transition: right 200ms ease-out;
+}
+
+/* Text straight on the globe gets a halo of the background colour instead of a box. */
+.legible {
+  text-shadow: 0 0 2px rgb(var(--space)), 0 0 10px rgb(var(--space)), 0 0 22px rgb(var(--space) / 0.8);
+}
+
+.top-bar {
+  container-type: inline-size;
+  padding: 1.125rem 1.5rem 2.5rem;
+  background: linear-gradient(rgb(var(--space) / 0.84), rgb(var(--space) / 0.55) 60%, transparent);
+}
+
+.top-bar-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+@container (min-width: 60rem) {
+  .top-bar-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 25rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 2rem;
+  }
+}
+
+.dock-credits {
+  bottom: var(--dock);
+  /* Clear of the view controls. */
+  padding-right: 2.5rem;
+}
+
+/* Credits step aside for the tour's caption: beside it, or above it on phones. */
+.shell[data-tour] .dock-credits {
+  left: calc(var(--free-left) + var(--tour));
+}
+
+/* The tour points at the dock with the dock's own top edge. */
+.shell [data-dock] {
+  transition: box-shadow 300ms ease-out;
+}
+
+.shell [data-dock][data-highlight] {
+  box-shadow: inset 0 2px 0 rgb(var(--accent));
+}
+
+@media (max-width: 767px) {
+  .shell[data-drawer],
+  .shell[data-card],
+  .shell {
+    --free-left: 0px;
+    --free-right: 0px;
+  }
+
+  .globe-area {
+    inset: 0 0 var(--phone-bars);
+  }
+
+  .top-bar {
+    padding: max(0.75rem, env(safe-area-inset-top)) 1rem 2rem;
+  }
+
+  .view-controls {
+    bottom: calc(var(--phone-bars) + 1.5rem);
+  }
+
+  .dock-credits {
+    bottom: var(--phone-bars);
+  }
+
+  .shell[data-tour] .dock-credits {
+    left: 0;
+    bottom: calc(var(--phone-bars) + var(--tour-height, 0px));
+  }
+}

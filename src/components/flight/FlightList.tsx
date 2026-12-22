@@ -1,118 +1,157 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useIsMobile } from '../../hooks/useMediaQuery';
 import { useVisibleFlights } from '../../hooks/useVisibleFlights';
-import { usePanelInert } from '../../hooks/usePanelInert';
-import { useFilterStore, useFlightStore, useUiStore } from '../../store';
-import { formatAltitude, formatFlightCount, formatSpeed } from '../../utils/format';
+import { flightLabel, operatorName } from '../../search/match';
+import { useCatalogStore, useFilterStore, useFlightStore, useSettingsStore, useUiStore } from '../../store';
+import { activeFilterCount } from '../../store/filterStore';
+import { altitudeCss } from '../../theme/altitude';
+import type { Flight } from '../../types/flight';
 import { cn } from '../../utils/cn';
+import { countryName, formatAltitude, formatFlightCount, formatSpeed } from '../../utils/format';
+import { REGION_LABELS } from '../../utils/constants';
+import { getRegionForCoordinates, isPlausibleAltitude, metersToFeet } from '../../utils/geo';
+import { ALTITUDE_TONE } from '../ui/altitudeTone';
+import { Button } from '../ui/Button';
+import { Drawer } from '../ui/Drawer';
+import { IconButton } from '../ui/IconButton';
+import { Segmented } from '../ui/Segmented';
+import { useSimulated } from './useSimulated';
 
 const PAGE_SIZE = 100;
 
-export function FlightList() {
-  const sidebarOpen = useUiStore((state) => state.sidebarOpen);
-  const setSidebarOpen = useUiStore((state) => state.setSidebarOpen);
-  const selectFlight = useFlightStore((state) => state.selectFlight);
-  const filterKey = useFilterStore((state) => JSON.stringify([
-    state.airlines, state.regions, state.altitudeRange, state.aircraftTypes,
-    state.statuses, state.searchQuery,
-  ]));
-  const [pagination, setPagination] = useState({ filterKey, page: 0 });
-  if (pagination.filterKey !== filterKey) {
-    setPagination({ filterKey, page: 0 });
-  }
-  const flights = useVisibleFlights();
+type SortKey = 'altitude' | 'speed' | 'callsign';
 
-  const sortedFlights = useMemo(() => {
-    return [...flights].sort((left, right) => (right.baroAltitude ?? 0) - (left.baroAltitude ?? 0));
-  }, [flights]);
-  const lastPage = Math.max(0, Math.ceil(sortedFlights.length / PAGE_SIZE) - 1);
-  const page = pagination.filterKey === filterKey ? Math.min(pagination.page, lastPage) : 0;
+const SORTS: { value: SortKey; label: string }[] = [
+  { value: 'altitude', label: 'Altitude' },
+  { value: 'speed', label: 'Speed' },
+  { value: 'callsign', label: 'Callsign' },
+];
+
+/** Altitude for sorting: faulty and missing reports go last. */
+const altitudeRank = ({ baroAltitude }: Flight) => (baroAltitude !== null && isPlausibleAltitude(baroAltitude) ? baroAltitude : -1);
+
+/** Where an aircraft is, for those that say nothing about who flies them. */
+function whereabouts(flight: Flight): string {
+  const region = getRegionForCoordinates(flight.longitude, flight.latitude);
+  if (!region) return 'Over open ocean';
+  return `${flight.onGround ? 'In' : 'Over'} ${region === 'middle-east' ? 'the ' : ''}${REGION_LABELS[region]}`;
+}
+
+const COMPARE: Record<SortKey, (a: Flight, b: Flight) => number> = {
+  altitude: (a, b) => altitudeRank(b) - altitudeRank(a),
+  speed: (a, b) => (b.velocity ?? 0) - (a.velocity ?? 0),
+  callsign: (a, b) => {
+    const left = flightLabel(a);
+    const right = flightLabel(b);
+    return left < right ? -1 : Number(left > right);
+  },
+};
+
+/** The Traffic drawer: every aircraft that passes the filters, a hundred at a time. */
+export function FlightList() {
+  const open = useUiStore((state) => state.drawer === 'traffic');
+  const loaded = useFlightStore((state) => state.flights.size);
+  const filters = useFilterStore();
+  const visible = useVisibleFlights();
+  const simulated = useSimulated();
+  const [sort, setSort] = useState<SortKey>('altitude');
+  // Sorting 12,000 aircraft is wasted work while the drawer is closed.
+  const listed = useRef(visible);
+  if (open) listed.current = visible;
+  const flights = listed.current;
+
+  const sorted = useMemo(() => [...flights].sort(COMPARE[sort]), [flights, sort]);
+  const [paging, setPaging] = useState({ list: sorted, page: 0 });
+  // A different list starts at its first page.
+  const page = paging.list === sorted ? paging.page : 0;
   const start = page * PAGE_SIZE;
-  const pageFlights = sortedFlights.slice(start, start + PAGE_SIZE);
-  const inertAsideRef = usePanelInert<HTMLElement>(!sidebarOpen);
+  const lastPage = Math.max(0, Math.ceil(sorted.length / PAGE_SIZE) - 1);
+
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (start > 0) listRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [start]);
 
   return (
-    <aside
-      ref={inertAsideRef}
-      aria-label="Air Traffic"
-      className={cn(
-        'absolute right-4 top-20 z-40 flex h-[calc(100dvh-7rem)] w-80 flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-950/85 p-4 shadow-glass backdrop-blur transition',
-        'max-md:inset-x-3 max-md:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-md:right-auto max-md:top-44 max-md:h-auto max-md:w-auto',
-        sidebarOpen ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-[120%] opacity-0',
+    <Drawer
+      id="traffic"
+      title="Traffic"
+      summary={activeFilterCount(filters)
+        ? `${flights.length.toLocaleString('en-US')} of ${formatFlightCount(loaded)}`
+        : formatFlightCount(flights.length)}
+      footer={sorted.length > PAGE_SIZE && (
+        <div className="-my-1 flex items-center justify-between">
+          <span className="figures text-[0.8125rem] text-muted">
+            {`${start + 1}–${Math.min(start + PAGE_SIZE, sorted.length)} of ${sorted.length.toLocaleString('en-US')}`}
+          </span>
+          <span className="flex">
+            <IconButton icon="back" label="Previous flights" disabled={page === 0} onClick={() => setPaging({ list: sorted, page: page - 1 })} />
+            <IconButton icon="forward" label="Next flights" className="-mr-2" disabled={page === lastPage} onClick={() => setPaging({ list: sorted, page: page + 1 })} />
+          </span>
+        </div>
       )}
     >
-      <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
-        <div>
-          <div className="text-sm font-semibold text-white">Air Traffic</div>
-          <div className="text-xs text-slate-400">{formatFlightCount(sortedFlights.length)}</div>
+      {sorted.length === 0 ? (
+        <div className="py-2">
+          <p>{loaded === 0 ? 'No aircraft are loaded.' : 'No aircraft pass the current filters.'}</p>
+          {loaded > 0 && <Button className="mt-3" onClick={filters.resetFilters}>Clear all filters</Button>}
         </div>
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(false)}
-          className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-300 transition hover:text-white"
-        >
-          Hide
-        </button>
-      </div>
-
-      <div key={`${filterKey}:${page}`} className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
-        {pageFlights.map((flight) => (
-          <button
-            key={flight.icao24}
-            type="button"
-            onClick={() => selectFlight(flight.icao24)}
-            className="w-full rounded-2xl border border-white/5 bg-white/[0.03] p-3 text-left transition hover:border-cyan-400/30 hover:bg-white/[0.05]"
-          >
-            <div className="mb-1 flex items-center justify-between gap-3">
-              <div className="text-sm font-medium text-white">
-                {flight.callsign?.trim() || flight.icao24.toUpperCase()}
-              </div>
-              <div className="text-xs text-slate-400">
-                {flight.detail?.airlineIata || flight.originCountry}
-              </div>
-            </div>
-            <div className="mb-2 text-xs text-slate-400">
-              {flight.detail
-                ? `${flight.detail.originIata} -> ${flight.detail.destinationIata}`
-                : `${flight.originCountry} airspace`}
-            </div>
-            <div className="flex items-center justify-between text-xs text-slate-300">
-              <span>{formatAltitude(flight.baroAltitude)}</span>
-              <span>{formatSpeed(flight.velocity)}</span>
-            </div>
-          </button>
-        ))}
-
-        {sortedFlights.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-white/10 p-4 text-sm text-slate-400">
-            No flights match the current filters.
-          </div>
-        )}
-      </div>
-      {sortedFlights.length > PAGE_SIZE && (
-        <div className="mt-3 flex shrink-0 items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs text-slate-400">
-          <span>{start + 1}–{Math.min(start + PAGE_SIZE, sortedFlights.length)} of {sortedFlights.length.toLocaleString()}</span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              aria-label="Previous flights"
-              disabled={page === 0}
-              onClick={() => setPagination({ filterKey, page: page - 1 })}
-              className="rounded-full border border-white/10 px-2 py-1 disabled:opacity-30"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              aria-label="Next flights"
-              disabled={page === lastPage}
-              onClick={() => setPagination({ filterKey, page: page + 1 })}
-              className="rounded-full border border-white/10 px-2 py-1 disabled:opacity-30"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+      ) : (
+        <>
+          <Segmented label="Sort by" labelHidden value={sort} options={SORTS} onChange={setSort} />
+          <p className="mb-2 mt-2 text-xs text-muted">{simulated ? 'Each aircraft at the end of this hour.' : 'Each aircraft as it was last observed.'}</p>
+          <ul ref={listRef} className="-mx-3">
+            {sorted.slice(start, start + PAGE_SIZE).map((flight) => <FlightRow key={flight.icao24} flight={flight} />)}
+          </ul>
+        </>
       )}
-    </aside>
+    </Drawer>
+  );
+}
+
+function FlightRow({ flight }: { flight: Flight }) {
+  const selected = useFlightStore((state) => state.selectedFlightId === flight.icao24);
+  const airlines = useCatalogStore((state) => state.airlines);
+  const units = useSettingsStore((state) => state.settings.units);
+  const palette = useSettingsStore((state) => state.settings.altitudePalette);
+  const isMobile = useIsMobile();
+  const { detail } = flight;
+  const route = detail?.originIata && detail.destinationIata ? `${detail.originIata} → ${detail.destinationIata}` : '';
+  const near = detail?.nearAirport;
+  const who = operatorName(flight, airlines) ?? (countryName(flight.originCountry) || whereabouts(flight));
+  const where = route || (near ? `Near ${near.iata ?? near.icao}` : '');
+
+  return (
+    <li>
+      <button
+        type="button"
+        aria-current={selected || undefined}
+        onClick={() => {
+          useFlightStore.getState().selectFlight(flight.icao24);
+          // The card is a sheet in the same place on phones.
+          if (isMobile) useUiStore.getState().setDrawer(null);
+        }}
+        className={cn(
+          'relative grid w-full grid-cols-[1fr_auto] items-baseline gap-x-3 rounded-control px-3 py-2 text-left transition hover:bg-raised/60',
+          selected && 'bg-raised',
+        )}
+      >
+        {selected && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
+        <span className="truncate font-bold">{flightLabel(flight)}</span>
+        <span className="figures flex items-center gap-2 text-[0.8125rem]">
+          <span
+            aria-hidden="true"
+            className={cn('h-3 w-1 rounded-full', ALTITUDE_TONE)}
+            style={{ background: altitudeCss(metersToFeet(flight.baroAltitude), palette) }}
+          />
+          {flight.onGround ? 'On the ground' : formatAltitude(flight.baroAltitude, units)}
+        </span>
+        <span className="truncate text-xs text-muted">
+          {who}
+          {where && <span className="ml-2 text-ink/85">{where}</span>}
+        </span>
+        <span className="figures text-right text-xs text-muted">{formatSpeed(flight.velocity, units)}</span>
+      </button>
+    </li>
   );
 }

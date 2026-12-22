@@ -20,22 +20,68 @@ function authHeader(): Record<string, string> {
   return { Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}` };
 }
 
-/** Fetches a global state-vector snapshot for the current instant. @throws {Error} On a non-OK response. */
+const REQUEST_TIMEOUT_MS = 18_000;
+
+/** Fetches a global state-vector snapshot for the current instant. @throws {Error} On a non-OK response or a stalled one. */
 export async function fetchOpenSkySnapshot(): Promise<OpenSkySnapshot> {
-  const response = await fetch(OPEN_SKY_URL, { headers: authHeader() });
+  const response = await fetch(OPEN_SKY_URL, { headers: authHeader(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`OpenSky request failed with status ${response.status}`);
   return (await response.json()) as OpenSkySnapshot;
 }
 
+export interface SamplingPlan {
+  /** Snapshots wanted. */
+  count: number;
+  /** Seconds from the start of one request to the start of the next. */
+  intervalS: number;
+  /** Seconds after which no further request is started. */
+  budgetS: number;
+}
+
+/**
+ * Takes several snapshots a fixed interval apart. Only the first must succeed: a later one that
+ * fails or would start too late is skipped, because two observations still make a trail.
+ */
+export async function sampleOpenSky(
+  plan: SamplingPlan,
+  deps: { fetch: () => Promise<OpenSkySnapshot>; sleep: (ms: number) => Promise<void>; now: () => number } = {
+    fetch: fetchOpenSkySnapshot,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => Date.now(),
+  },
+): Promise<OpenSkySnapshot[]> {
+  const started = deps.now();
+  const snapshots: OpenSkySnapshot[] = [];
+  for (let i = 0; i < plan.count; i++) {
+    const elapsed = deps.now() - started;
+    const due = Math.max(elapsed, i * plan.intervalS * 1000);
+    if (i > 0 && due > plan.budgetS * 1000) break;
+    if (due > elapsed) await deps.sleep(due - elapsed);
+    try {
+      const snapshot = await deps.fetch();
+      snapshots.push(snapshot);
+      console.log(`snapshot ${i + 1}/${plan.count}: ${snapshot.states?.length ?? 0} states at ${new Date(snapshot.time * 1000).toISOString()}`);
+    } catch (error) {
+      if (snapshots.length === 0) throw error;
+      console.warn(`snapshot ${i + 1}/${plan.count} skipped:`, error instanceof Error ? error.message : error);
+    }
+  }
+  return snapshots;
+}
+
 /**
  * Converts one state-vector row into a single-point readsb trace, or null when the row has
- * no usable aircraft, position, or contact time. `on_ground` is ignored: OpenSky leaves
+ * no usable aircraft or position. `on_ground` is ignored: OpenSky leaves
  * altitude unset for ground rows, which becomes `'ground'` in the trace format.
+ *
+ * The point is dated by when the position was received, not by the last message of any kind: an
+ * aircraft can keep talking for a while without reporting a new position, and dating the old position
+ * by the new message would make it appear to stop.
  */
 export function rowToTrace(row: StateRow, fallbackTime: number): ReadsbTrace | null {
   const icao = row[0];
   const callsign = typeof row[1] === 'string' ? row[1].trim() : '';
-  const lastContact = typeof row[4] === 'number' ? row[4] : fallbackTime;
+  const observed = [row[3], row[4]].find((time) => typeof time === 'number' && time > 0) as number | undefined;
   const lon = row[5];
   const lat = row[6];
   const alt = row[7];
@@ -49,7 +95,7 @@ export function rowToTrace(row: StateRow, fallbackTime: number): ReadsbTrace | n
   const altitude = ground ? 'ground' : typeof alt === 'number' ? alt * 3.28084 : null;
   if (altitude === null) return null;
 
-  const t = Math.round(lastContact || fallbackTime);
+  const t = Math.round(observed ?? fallbackTime);
   return {
     icao: icao.toLowerCase(),
     timestamp: t,

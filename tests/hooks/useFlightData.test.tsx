@@ -14,8 +14,10 @@ const flight: AircraftState = {
   baroAltitude: 1000, velocity: 100, trueTrack: 90, onGround: false, lastContact: 100,
 };
 
-async function loadHook(prod: boolean, apiBase = '') {
-  vi.stubEnv('PROD', prod);
+const API = 'https://api.example.test';
+
+/** Loads the hook afresh: whether it polls is decided once, when its module is evaluated. */
+async function loadHook(apiBase = '') {
   vi.stubEnv('VITE_API_BASE_URL', apiBase);
   const { useFlightStore, useUiStore } = await import('../../src/store');
   const { useFlightData } = await import('../../src/hooks/useFlightData');
@@ -37,9 +39,9 @@ afterEach(() => {
 });
 
 describe('useFlightData polling gate', () => {
-  it('loads the newest static hour chunk in a production build without an API base', async () => {
+  it('loads the newest static hour chunk when no API is configured', async () => {
     stubStaticDataFetch();
-    const { useFlightData, useFlightStore } = await loadHook(true);
+    const { useFlightData, useFlightStore } = await loadHook();
     const { result } = renderHook(useFlightData);
     await waitFor(() => expect(useFlightStore.getState().flights.size).toBe(1));
     expect(result.current.source).toBe('snapshot');
@@ -52,7 +54,7 @@ describe('useFlightData polling gate', () => {
 
   it('reports a load error without throwing when the static catalog is missing', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 404 })));
-    const { useFlightData } = await loadHook(true);
+    const { useFlightData } = await loadHook();
     const { result } = renderHook(useFlightData);
     await waitFor(() => expect(result.current.error).toMatch(/catalog\.json request failed/));
     expect(result.current).toMatchObject({ isLoading: false, source: 'static' });
@@ -64,7 +66,7 @@ describe('useFlightData polling gate', () => {
     fixtures.chunk.a = [];
     fixtures.catalog.days[0].hours[0].aircraft = 0;
     stubStaticDataFetch(fixtures);
-    const { useFlightData } = await loadHook(true);
+    const { useFlightData } = await loadHook();
     const { result } = renderHook(useFlightData);
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current).toMatchObject({ flights: [], lastUpdated: null, source: 'snapshot', error: null });
@@ -72,38 +74,96 @@ describe('useFlightData polling gate', () => {
 
   it('keeps existing store data while the static fetch is in flight', async () => {
     stubStaticDataFetch();
-    const { useFlightData, useFlightStore } = await loadHook(true);
+    const { useFlightData, useFlightStore } = await loadHook();
     useFlightStore.getState().setFlights([flight]);
     const { result } = renderHook(useFlightData);
     expect(result.current.flights).toEqual([flight]);
     expect(result.current.flightsMap).toBe(useFlightStore.getState().flights);
   });
 
-  it.each([[false, ''], [true, 'https://api.example.test']])(
-    'starts and stops exactly one poller with PROD=%s and API=%s', async (prod, apiBase) => {
-      const { useFlightData, useUiStore } = await loadHook(prod, apiBase);
-      const { result, rerender, unmount } = renderHook(useFlightData);
-      expect(result.current.isLoading).toBe(true);
-      expect(poller.constructor).toHaveBeenCalledTimes(1);
-      expect(poller.start).toHaveBeenCalledTimes(1);
-      const callbacks = poller.constructor.mock.calls[0][0] as ConstructorParameters<typeof FlightPoller>[0];
-      const time = new Date('2026-10-12T03:00:00Z');
-      act(() => useUiStore.getState().setPlaybackTime(time));
-      expect(callbacks.getPlaybackTime?.()).toEqual(time);
-      rerender();
-      expect(poller.constructor).toHaveBeenCalledTimes(1);
-      unmount();
-      expect(poller.stop).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('starts and stops exactly one poller when an API is configured', async () => {
+    const { useFlightData, useUiStore } = await loadHook(API);
+    const { result, rerender, unmount } = renderHook(useFlightData);
+    expect(result.current.isLoading).toBe(true);
+    expect(poller.constructor).toHaveBeenCalledTimes(1);
+    expect(poller.start).toHaveBeenCalledTimes(1);
+    act(() => useUiStore.getState().setPlaybackTime(new Date('2026-10-12T03:00:00Z')));
+    rerender();
+    expect(poller.constructor).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(poller.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs live traffic at real speed, already playing', async () => {
+    const { useFlightData, useUiStore } = await loadHook(API);
+    expect(useUiStore.getState()).toMatchObject({ playbackSpeed: 60, playbackPlaying: false });
+    renderHook(useFlightData);
+    expect(useUiStore.getState()).toMatchObject({ playbackSpeed: 1, playbackPlaying: true });
+  });
+
+  it('asks the API for the past only after a jump there, not because the clock ticks', async () => {
+    const { useFlightData, useUiStore } = await loadHook(API);
+    renderHook(useFlightData);
+    const callbacks = poller.constructor.mock.calls[0][0] as ConstructorParameters<typeof FlightPoller>[0];
+    const past = Date.now() - 3_600_000;
+    act(() => useUiStore.getState().setPlaybackTime(new Date(past)));
+    expect(callbacks.getPlaybackTime?.()).toBeNull();
+    act(() => useUiStore.getState().seek(past));
+    expect(callbacks.getPlaybackTime?.()).toEqual(new Date(past));
+    act(() => useUiStore.getState().seek(Date.now()));
+    expect(callbacks.getPlaybackTime?.()).toBeNull();
+  });
 
   it('updates data and clears a prior error when an enabled poller recovers', async () => {
-    const { useFlightData } = await loadHook(false);
+    const { useFlightData } = await loadHook(API);
     const { result } = renderHook(useFlightData);
     const callbacks = poller.constructor.mock.calls[0][0] as ConstructorParameters<typeof FlightPoller>[0];
     act(() => callbacks.onError?.(new Error('offline')));
     expect(result.current).toMatchObject({ error: 'offline', isLoading: false });
     act(() => callbacks.onData({ flights: [flight], source: 'mock', stale: true, fetchedAt: '2026-10-12T00:00:00Z' }));
     expect(result.current).toMatchObject({ flights: [flight], source: 'mock', stale: true, error: null, isLoading: false });
+  });
+});
+
+describe('the clock after recorded data loads', () => {
+  /** Renders the hook with the store prepared, and waits for the hour to load. */
+  async function load(prepare: (ui: typeof import('../../src/store').useUiStore) => void = () => undefined) {
+    stubStaticDataFetch();
+    const { useFlightData, useUiStore } = await loadHook();
+    prepare(useUiStore);
+    renderHook(useFlightData);
+    await waitFor(() => expect(useUiStore.getState().loadedHour).toBe(0));
+    return useUiStore.getState();
+  }
+
+  it('plays from a time the globe chooses', async () => {
+    const ui = await load();
+    expect(ui).toMatchObject({ playbackPlaying: true, playbackTime: null, seekRequest: null, playbackSpeed: 60 });
+  });
+
+  it('waits to be played when reduced motion is on', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce') })));
+    expect(await load()).toMatchObject({ playbackPlaying: false, playbackTime: null });
+  });
+
+  it('starts at the top of an hour the visitor picked, and stays paused', async () => {
+    const start = Date.parse('2026-10-12T00:00:00Z');
+    const ui = await load((store) => store.getState().setSelectedHour(0));
+    expect(ui).toMatchObject({ seekRequest: { time: start }, playbackTime: new Date(start), playbackPlaying: false });
+  });
+
+  it.each([true, false])('jumps to a flight that was waiting for this hour, once, with playing=%s', async (playing) => {
+    const time = new Date('2026-10-12T00:20:00Z');
+    const ui = await load((store) => {
+      store.getState().setPendingSeek({ time, playing });
+      store.getState().setSelectedHour(0);
+    });
+    expect(ui).toMatchObject({ seekRequest: { time: time.getTime() }, playbackTime: time, playbackPlaying: playing, pendingSeek: null });
+  });
+
+  it('describes the day for the timeline', async () => {
+    const ui = await load();
+    expect(ui.dataDays).toEqual([{ date: '2026-10-12', source: 'opensky', attribution: 'test' }]);
+    expect(ui.dayHours).toEqual([1, ...Array.from({ length: 23 }, () => 0)]);
   });
 });

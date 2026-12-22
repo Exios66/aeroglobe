@@ -20,11 +20,11 @@ describe('Toggle', () => {
     const { rerender } = render(<Toggle disabled active className="custom" onClick={click}>UAL</Toggle>);
     const button = screen.getByRole('button', { name: 'UAL' });
     expect(button).toBeDisabled();
-    expect(button).toHaveClass('border-cyan-400', 'custom');
+    expect(button).toHaveClass('border-accent', 'custom');
     await userEvent.click(button);
     expect(click).not.toHaveBeenCalled();
     rerender(<Toggle>UAL</Toggle>);
     expect(button).toBeEnabled();
-    expect(button).not.toHaveClass('border-cyan-400');
+    expect(button).not.toHaveClass('border-accent');
   });
 });

@@ -1,10 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryLogbookStorage } from '../../src/logbook/db';
-import { setLogbookStorage } from '../../src/logbook/logbookStore';
+import { setLogbookStorage, useLogbookStore } from '../../src/logbook/logbookStore';
 import { useCatalogStore } from '../../src/store/catalogStore';
-import { useUiStore, useFlightStore } from '../../src/store';
+import { useFlightStore } from '../../src/store';
 import { FlightCard } from '../../src/components/flight/FlightCard';
 import type { AirportRow } from '../../src/services/staticData';
 
@@ -52,22 +52,25 @@ function seedSelectedFlight(depIcao: string, arrIcao: string): void {
 }
 
 describe('FlightCard Add to logbook', () => {
+  afterEach(() => {
+    cleanup();
+    act(() => useFlightStore.setState({ flights: new Map(), selectedFlightId: null }));
+  });
+
   it('logs the flight with airport ICAOs when both endpoints are known', async () => {
     setLogbookStorage(createMemoryLogbookStorage());
     useCatalogStore.setState({ records: [], airports: new Map<string, AirportRow>(), airlines: new Map(), dayDate: null });
     seedSelectedFlight('KORD', 'KDEN');
     const user = userEvent.setup();
     render(<FlightCard />);
-    useUiStore.setState({ playbackTime: null });
 
     await user.click(screen.getByRole('button', { name: /add to logbook/i }));
-    expect(screen.getByRole('status')).toHaveTextContent(/Logged to your personal logbook/i);
+    expect(screen.getByRole('status')).toHaveTextContent('Added to your logbook.');
 
-    const { useLogbookStore } = await import('../../src/logbook/logbookStore');
     const [entry] = useLogbookStore.getState().entries;
     expect(entry.depIcao).toBe('KORD');
     expect(entry.arrIcao).toBe('KDEN');
-    // The spec documents the entry date as the viewer's LOCAL calendar day, not the UTC day.
+    // The entry is dated by the visitor's own calendar day, not the UTC day.
     const departure = new Date('2026-10-12T03:10:00Z');
     const expectedDay = `${departure.getFullYear()}-${String(departure.getMonth() + 1).padStart(2, '0')}-${String(
       departure.getDate(),
@@ -96,7 +99,7 @@ describe('FlightCard Add to logbook', () => {
       selectedFlightId: 'f00008',
     });
     render(<FlightCard />);
-    useUiStore.setState({ playbackTime: null });
     expect(screen.getByRole('button', { name: /add to logbook/i })).toBeDisabled();
+    expect(screen.getByText('Needs a known route')).toBeInTheDocument();
   });
 });

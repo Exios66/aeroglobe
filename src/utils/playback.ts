@@ -29,14 +29,3 @@ export function flightAtTime(flight: Flight, time: Date | null): Flight {
     lastContact: Math.max(track[0].timestamp, Math.min(seconds, track[track.length - 1].timestamp)),
   };
 }
-
-export function playbackBounds(flights: Iterable<Flight>): [number, number] | null {
-  let min = Infinity;
-  let max = -Infinity;
-  for (const flight of flights) {
-    if (!flight.track || flight.track.length < 2) continue;
-    min = Math.min(min, flight.track[0].timestamp * 1000);
-    max = Math.max(max, flight.track[flight.track.length - 1].timestamp * 1000);
-  }
-  return Number.isFinite(min) && max > min ? [min, max] : null;
-}

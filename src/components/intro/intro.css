@@ -1,0 +1,52 @@
+.intro {
+  bottom: var(--dock);
+  background: radial-gradient(120% 130% at 0% 100%, rgb(var(--space) / 0.94) 12%, rgb(var(--space) / 0.62) 42%, transparent 68%);
+}
+
+/*
+ * One entrance, in reading order: the headline rises out of the horizon, then the rest follows.
+ * It waits for the opening screen to leave (see index.html).
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .intro-rise {
+    animation: intro-rise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .intro-headline .intro-rise {
+    display: inline-block;
+    animation-duration: 1100ms;
+  }
+
+  html[data-booting] .intro-rise {
+    animation-play-state: paused;
+  }
+}
+
+.intro-headline {
+  overflow: clip;
+  overflow-clip-margin: 0.1em;
+}
+
+@keyframes intro-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.75rem);
+  }
+}
+
+.tour-panel {
+  bottom: var(--dock);
+  left: var(--free-left);
+}
+
+@media (max-width: 767px) {
+  .intro {
+    bottom: var(--phone-bars);
+    background: linear-gradient(to top, rgb(var(--space) / 0.95) 30%, rgb(var(--space) / 0.7) 70%, transparent);
+  }
+
+  .tour-panel {
+    right: 0;
+    bottom: var(--phone-bars);
+  }
+}

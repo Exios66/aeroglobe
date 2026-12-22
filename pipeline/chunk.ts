@@ -23,6 +23,9 @@ export class BudgetError extends Error {
   }
 }
 
+/** In a self-contained hour, samples further than this outside it are left out. */
+const NEAR_BOUNDARY_S = 60;
+
 const MULTIPLIERS = [1, 2, 4, 8, 16];
 
 interface RawEntry {
@@ -45,9 +48,10 @@ const toSample = (p: TrackPoint): SamplePoint => ({
 
 /**
  * One entry per run of equal flightOf that has points in [t0, t0+3600), where t0 is Unix
- * seconds, plus one overlap sample per side when available within that run.
+ * seconds, plus one overlap sample per side when available within that run and no further than
+ * reachS outside the hour.
  */
-function sliceEntries(tracks: SegmentedTrack[], t0: number): RawEntry[] {
+function sliceEntries(tracks: SegmentedTrack[], t0: number, reachS: number): RawEntry[] {
   const t1 = t0 + 3600;
   const out: RawEntry[] = [];
   for (const { track, flightOf, flights } of tracks) {
@@ -65,8 +69,8 @@ function sliceEntries(tracks: SegmentedTrack[], t0: number): RawEntry[] {
         } else if (pts[i].t >= t1) break;
       }
       if (first >= 0) {
-        const lo = first > a ? first - 1 : first;
-        const hi = last + 1 < b ? last + 1 : last;
+        const lo = first > a && t0 - pts[first - 1].t <= reachS ? first - 1 : first;
+        const hi = last + 1 < b && pts[last + 1].t - t1 <= reachS ? last + 1 : last;
         let cs: string | null = null;
         for (let i = last; i >= a; i--) {
           if (pts[i].cs !== null) {
@@ -112,16 +116,18 @@ function serialise(entries: RawEntry[], t0: number, opts: SimplifyOptions): stri
  * then drops entries without a flight ID if needed to meet maxBytesGz (inclusive).
  * Returns uncompressed JSON, its level-9 gzip size in bytes, and the number of distinct
  * aircraft retained. An hour with no samples still produces a chunk.
+ * selfContained drops overlap points more than a minute outside the hour; tracks must then have
+ * a sample near each hour boundary (see startsHour), or aircraft vanish between hours.
  * @throws {BudgetError} If the final chunk still exceeds maxBytesGz.
  */
 export function buildHour(
   tracks: SegmentedTrack[],
   dayStart: number,
   h: number,
-  opts: { simplify: SimplifyOptions; maxBytesGz: number },
+  opts: { simplify: SimplifyOptions; maxBytesGz: number; selfContained?: boolean },
 ): BuiltHour {
   const t0 = dayStart + h * 3600;
-  const all = sliceEntries(tracks, t0);
+  const all = sliceEntries(tracks, t0, opts.selfContained ? NEAR_BOUNDARY_S : Infinity);
   const gz = (json: string) => gzipSync(json, { level: 9 }).length;
   const done = (entries: RawEntry[], json: string, bytesGz: number): BuiltHour => ({
     h,

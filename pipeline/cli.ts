@@ -9,7 +9,8 @@ import { downloadTimezones } from './tzDownload';
 import { downloadInputs } from './inputs';
 import { adsblolSource } from './sources/adsblol';
 import { fixtureSource } from './sources/fixtures';
-import { fetchOpenSkySnapshot, snapshotsToTraceSource, type OpenSkySnapshot } from './sources/opensky';
+import { sampleOpenSky, snapshotsToTraceSource } from './sources/opensky';
+import { SIMULATED_DATE, simulatedSource } from './sources/simulated';
 import type { TraceSource } from './sources/types';
 import { FIXTURE_DATE } from './fixtures/generate';
 
@@ -18,17 +19,25 @@ const REF_INPUTS = 'pipeline/inputs';
 /** Attribution carried by OpenSky-derived catalog days. */
 const OPENSKY_ATTRIBUTION = '© OpenSky Network (opensky-network.org), CC BY-NC 4.0';
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The bundled world map of time zones, rebuilt by `npm run geo:tz`. */
+const TZ_TOPOLOGY = 'public/geo/timezones.topo.json';
+
+/**
+ * A snapshot has a handful of observations per aircraft over about a minute, so it keeps finer
+ * detail than a full day: that is what turn and climb rates are measured from.
+ */
+const SNAPSHOT_SIMPLIFY = { minSpacingS: 10, horizM: 75, vertFt: 75 };
 
 /** Resolves a trace source by name (adsblol downloads into workDir), throwing for unknown names. */
 function pickSource(name: string, workDir: string): TraceSource {
   if (name === 'fixtures') return fixtureSource;
+  if (name === 'simulated') return simulatedSource;
   if (name === 'adsblol') return adsblolSource(workDir);
   throw new Error(`source '${name}' not implemented yet`);
 }
 
 /**
- * Runs a pipeline command from argv (inputs, fixture, snapshot, build, pull, publish, tz-download, check).
+ * Runs a pipeline command from argv (inputs, fixture, simulate, snapshot, build, pull, publish, tz-download, check).
  * Build removes the work directory after success and retains it if building fails.
  * Publish replaces the remote data branch unless --dry-run is supplied.
  * Rejects invalid commands or arguments, reported data-check problems, and propagated
@@ -54,6 +63,25 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
     });
     return;
   }
+  if (cmd === 'simulate') {
+    const { values } = parseArgs({ args: rest, options: { out: { type: 'string' }, date: { type: 'string' } } });
+    const outDir = values.out ?? 'public/data';
+    const catalog = await buildDay({
+      date: values.date ?? SIMULATED_DATE,
+      source: simulatedSource,
+      outDir,
+      now: new Date(),
+      window: 3,
+      maxBytesGz: 2_000_000,
+      // Featured days are outside the rolling window, so the sample and the snapshots never evict each other.
+      featured: true,
+      selfContainedHours: true,
+      tzTopology: TZ_TOPOLOGY,
+      refInputsDir: REF_INPUTS,
+    });
+    console.log(`wrote ${catalog.days.map((d) => d.date).join(', ')} to ${outDir}`);
+    return;
+  }
   if (cmd === 'snapshot') {
     const { values } = parseArgs({
       args: rest,
@@ -62,23 +90,20 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
         count: { type: 'string' },
         interval: { type: 'string' },
         window: { type: 'string' },
+        budget: { type: 'string' },
       },
     });
     const outDir = values.out ?? 'public/data';
     const count = Number(values.count ?? 1);
     const intervalS = Number(values.interval ?? 0);
     const window = Number(values.window ?? process.env.DATA_DAYS ?? 3);
+    const budgetS = Number(values.budget ?? Infinity);
+    if (!(budgetS > 0)) throw new Error(`--budget must be seconds > 0, got '${values.budget}'`);
     if (!Number.isInteger(count) || count < 1) throw new Error(`--count must be an integer >= 1, got '${values.count}'`);
     if (!Number.isFinite(intervalS) || intervalS < 0) throw new Error(`--interval must be seconds >= 0, got '${values.interval}'`);
     if (!Number.isInteger(window) || window < 1) throw new Error(`--window / DATA_DAYS must be an integer >= 1, got '${values.window ?? process.env.DATA_DAYS}'`);
 
-    const snapshots: OpenSkySnapshot[] = [];
-    for (let i = 0; i < count; i++) {
-      if (i > 0 && intervalS > 0) await sleep(intervalS * 1000);
-      const snap = await fetchOpenSkySnapshot();
-      snapshots.push(snap);
-      console.log(`snapshot ${i + 1}/${count}: ${snap.states?.length ?? 0} states at ${new Date(snap.time * 1000).toISOString()}`);
-    }
+    const snapshots = await sampleOpenSky({ count, intervalS, budgetS });
     const last = snapshots[snapshots.length - 1];
     const date = new Date(last.time * 1000).toISOString().slice(0, 10);
     const catalog = await buildDay({
@@ -93,6 +118,8 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
       now: new Date(),
       window,
       maxBytesGz: 2_000_000,
+      simplify: SNAPSHOT_SIMPLIFY,
+      tzTopology: TZ_TOPOLOGY,
       refInputsDir: REF_INPUTS,
     });
     console.log(`wrote ${catalog.days.map((d) => d.date).join(', ')} to ${outDir}`);
@@ -168,7 +195,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
     console.log(`ok: ${r.days} day(s), ${r.files} files, ${r.totalBytes} bytes`);
     return;
   }
-  throw new Error('usage: cli.ts build|fixture|inputs|snapshot|pull|publish|tz-download|check');
+  throw new Error('usage: cli.ts build|fixture|inputs|snapshot|pull|publish|tz-download|check|simulate');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

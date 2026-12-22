@@ -16,7 +16,7 @@ type DrawerProps = {
 };
 
 /**
- * The panel beside the rail; on phones, a sheet above the tab bar. It stays mounted while closed
+ * The panel beside the rail; on phones, a sheet above the time dock. It stays mounted while closed
  * so filters and scroll position survive, and is `inert` so nothing inside can be reached.
  */
 export function Drawer({ id, title, summary, actions, footer, children }: DrawerProps) {
@@ -44,7 +44,7 @@ export function Drawer({ id, title, summary, actions, footer, children }: Drawer
       className={cn(
         'surface absolute z-30 flex flex-col border-line/15 transition duration-200 ease-out',
         'bottom-dock left-rail top-0 w-[22rem] border-r',
-        'max-md:inset-x-0 max-md:bottom-[calc(var(--rail)+env(safe-area-inset-bottom))] max-md:top-auto max-md:h-[min(62dvh,34rem)] max-md:w-auto max-md:border-r-0 max-md:border-t',
+        'max-md:inset-x-0 max-md:bottom-[var(--phone-bars)] max-md:top-auto max-md:h-[min(58dvh,34rem)] max-md:w-auto max-md:border-r-0 max-md:border-t',
         open
           ? 'visible translate-x-0 opacity-100 max-md:translate-y-0'
           : 'pointer-events-none invisible -translate-x-6 opacity-0 max-md:translate-x-0 max-md:translate-y-8',
@@ -52,7 +52,7 @@ export function Drawer({ id, title, summary, actions, footer, children }: Drawer
     >
       <header className="flex shrink-0 items-start gap-2 px-5 pb-3 pt-5 max-md:pt-4">
         <div className="min-w-0 flex-1">
-          <h2 ref={headingRef} id={titleId} tabIndex={-1} className="display text-xl outline-none">{title}</h2>
+          <h2 ref={headingRef} id={titleId} tabIndex={-1} className="display text-xl focus-visible:outline-none">{title}</h2>
           {summary && <div className="mt-1 text-[0.8125rem] text-muted">{summary}</div>}
         </div>
         {actions}

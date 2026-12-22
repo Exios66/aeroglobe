@@ -171,36 +171,46 @@ export async function fetchFlightsIndex(base: string, file: string, revision = '
   return body.flights ?? [];
 }
 
-function statValue(value: string | number | null | undefined, fallback: string): string {
-  return value === null || value === undefined || value === '' ? fallback : String(value);
+/** Shorter than any scheduled hop: two airports this close are one aircraft passing both. */
+const MIN_JOURNEY_KM = 30;
+
+/**
+ * The airports a record really connects. The index names the nearest airport to each end of a
+ * recording, so an aircraft seen for thirty seconds on approach appears to fly from its
+ * destination to its destination. Those come back as `near` and never as a route.
+ */
+export function recordedRoute(record: FlightRecord): { dep: string | null; arr: string | null; near: string | null } {
+  const { dep, arr } = record;
+  if (record.km >= MIN_JOURNEY_KM) return { dep: dep.ap, arr: arr.ap, near: null };
+  return { dep: null, arr: null, near: (dep.conf === 'ground' ? dep.ap : null) ?? arr.ap ?? dep.ap };
 }
 
-/** Builds the FlightCard detail for one indexed flight, resolving airports and the airline from the reference rows. */
+/** Builds the detail for one indexed flight, resolving airports and the airline from the reference rows. */
 export function buildFlightDetail(
   record: FlightRecord,
-  day: CatalogDay,
   airports: Map<string, AirportRow>,
   airlines: Map<string, AirlineRow>,
 ): FlightDetail {
-  const dep = record.dep.ap ? airports.get(record.dep.ap) : undefined;
-  const arr = record.arr.ap ? airports.get(record.arr.ap) : undefined;
-  const prefix = record.cs?.slice(0, 3) ?? '';
+  const route = recordedRoute(record);
+  const dep = route.dep ? airports.get(route.dep) : undefined;
+  const arr = route.arr ? airports.get(route.arr) : undefined;
+  const near = route.near ? airports.get(route.near) : undefined;
   const airline = record.al ? airlines.get(record.al) : undefined;
-  const flightNumber = record.cs?.trim() || (airline?.[1] && prefix ? `${airline[1]}${record.cs?.slice(3)}` : '');
   return {
-    flightNumber: statValue(flightNumber, record.icao24.toUpperCase()),
-    airline: airline?.[2] ?? 'Unknown airline',
-    airlineIata: airline?.[1] ?? prefix,
-    originIata: dep?.[1] ?? record.dep.ap ?? '—',
-    originCity: dep?.[3] ?? 'Unknown',
-    originIcao: record.dep.ap ?? undefined,
+    flightNumber: record.cs?.trim() || record.icao24.toUpperCase(),
+    airline: airline?.[2] ?? '',
+    airlineIata: airline?.[1] ?? '',
+    originIata: dep?.[1] ?? route.dep ?? '',
+    originCity: dep?.[3] ?? '',
+    originIcao: route.dep ?? undefined,
     originCoordinates: dep ? [dep[6], dep[5]] : undefined,
     originTz: dep?.[8] ?? undefined,
-    destinationIata: arr?.[1] ?? record.arr.ap ?? '—',
-    destinationCity: arr?.[3] ?? 'Unknown',
-    destinationIcao: record.arr.ap ?? undefined,
+    destinationIata: arr?.[1] ?? route.arr ?? '',
+    destinationCity: arr?.[3] ?? '',
+    destinationIcao: route.arr ?? undefined,
     destinationCoordinates: arr ? [arr[6], arr[5]] : undefined,
     destinationTz: arr?.[8] ?? undefined,
+    nearAirport: near ? { icao: near[0], iata: near[1], name: near[2], city: near[3] } : undefined,
     departureTime: new Date(record.dep.t * 1000).toISOString(),
     arrivalTime: new Date(record.arr.t * 1000).toISOString(),
     status: 'active',
@@ -217,7 +227,7 @@ export function buildFlightDetail(
 /**
  * Loads one day's aircraft with real details attached: the requested populated hour, or the newest
  * one, plus the day's flights index and the airport and airline references. Flights without an
- * index entry keep their snapshot data and a placeholder route.
+ * index entry keep their recorded data and have no detail.
  *
  * A failing hour chunk does not fail the whole load: the next populated hour is tried, and the
  * failed hours come back in `unavailableHours` so the timeline can mark them as unavailable
@@ -280,7 +290,7 @@ export async function loadLatestStates(
 
   const enriched: Flight[] = states.map((state) => {
     const record = byIcao.get(state.icao24);
-    return record ? { ...state, detail: buildFlightDetail(record, day, airports, airlines) } : state;
+    return record ? { ...state, detail: buildFlightDetail(record, airports, airlines) } : state;
   });
   return {
     states: enriched,

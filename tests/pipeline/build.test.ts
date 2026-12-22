@@ -123,6 +123,21 @@ describe('buildDay on an existing outDir', () => {
     }
   });
 
+  it('copies a finished time-zone map as it is, and simplifies tracks only as far as asked', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'aeroglobe-options-'));
+    try {
+      const topology = 'pipeline/fixtures/golden/ref/timezones.topo.json';
+      const points = async () => (await readFile(join(dir, 'tracks', FIXTURE_DATE, '09.json'), 'utf8')).length;
+      await buildDay({ ...base(), date: FIXTURE_DATE, outDir: dir, tzTopology: topology });
+      expect((await readFile(join(dir, 'ref/timezones.topo.json'))).equals(await readFile(topology))).toBe(true);
+      const usual = await points();
+      await buildDay({ ...base(), date: FIXTURE_DATE, outDir: dir, simplify: { minSpacingS: 5, horizM: 5, vertFt: 5 } });
+      expect(await points()).toBeGreaterThan(usual);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('rejects a malformed date', async () => {
     await expect(buildDay({ ...base(), date: '../x', outDir: tmp })).rejects.toThrow(/invalid date/);
   });

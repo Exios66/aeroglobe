@@ -1,0 +1,221 @@
+import type { AirportRow } from '../services/staticData';
+import type { Flight } from '../types/flight';
+import { flightAtTime } from '../utils/playback';
+import { DEG, distanceM, fromNormal, toNormal } from './geodesy';
+import { flightPhase, type FlightPhase } from './phase';
+import { daylightAt, subsolarPoint, type Daylight } from './solar';
+import type { TimeWindow } from './timeWindow';
+
+/** Readings above these are transponder errors, not airliners or business jets. */
+const MAX_PLAUSIBLE_M = 15_500;
+const MAX_PLAUSIBLE_MS = 340;
+/** Below this, a high reading is more likely a bad altitude than an aircraft holding itself up. */
+const MIN_SPEED_AT_HEIGHT_MS = 100;
+/** Fast readings are only believed at jet cruising levels. */
+const MIN_HEIGHT_AT_SPEED_M = 7_000;
+
+/** An aircraft last heard from longer ago than this is not counted as being in the sky. */
+const SEEN_WITHIN_S = 180;
+
+/** Shannon and Gander oceanic airspace, roughly: where the North Atlantic tracks run. */
+export const NORTH_ATLANTIC = { west: -52, east: -14, south: 42, north: 65 };
+
+const CELL_DEG = 1.5;
+const KERNEL_M = 130_000;
+/** Aircraft within this distance of the peak belong to the busiest area. */
+export const BUSIEST_RADIUS_M = 300_000;
+const NAMING_RADIUS_M = 160_000;
+
+export interface BusiestArea {
+  longitude: number;
+  latitude: number;
+  /** Aircraft within `BUSIEST_RADIUS_M` of that point. */
+  count: number;
+  /** City of the airport the name comes from; null without airport data. */
+  city: string | null;
+}
+
+export interface SkyInsights {
+  /** Unix milliseconds the numbers describe. */
+  time: number;
+  /** Every aircraft in the data, on the ground or not. */
+  total: number;
+  airborne: number;
+  light: Record<Daylight, number>;
+  phases: Record<FlightPhase, number>;
+  highest: Flight | null;
+  fastest: Flight | null;
+  busiest: BusiestArea | null;
+  northAtlantic: number;
+}
+
+/** The instant a recording opens on: its last observation when a projection follows, else its first. */
+export function openingTime(range: TimeWindow): number {
+  return range.end > range.recordedEnd ? range.recordedEnd : range.start;
+}
+
+/** Aircraft in the air at a time, placed where they were then. Recent silence is tolerated. */
+export function airborneAt(flights: Iterable<Flight>, timeMs: number): Flight[] {
+  const seconds = timeMs / 1000;
+  const time = new Date(timeMs);
+  const airborne: Flight[] = [];
+  for (const flight of flights) {
+    if (flight.onGround) continue;
+    const first = flight.track?.[0]?.timestamp ?? flight.lastContact;
+    const last = flight.track?.[flight.track.length - 1]?.timestamp ?? flight.lastContact;
+    if (first - seconds > SEEN_WITHIN_S || seconds - last > SEEN_WITHIN_S) continue;
+    airborne.push(flightAtTime(flight, time));
+  }
+  return airborne;
+}
+
+export function lightSplit(airborne: Flight[], timeMs: number): Record<Daylight, number> {
+  const split: Record<Daylight, number> = { day: 0, twilight: 0, night: 0 };
+  for (const flight of airborne) {
+    split[daylightAt(flight.longitude, flight.latitude, flight.baroAltitude ?? 0, timeMs)] += 1;
+  }
+  return split;
+}
+
+export function phaseCounts(flights: Iterable<Flight>): Record<FlightPhase, number> {
+  const counts: Record<FlightPhase, number> = { ground: 0, climb: 0, cruise: 0, descent: 0 };
+  for (const flight of flights) counts[flightPhase(flight)] += 1;
+  return counts;
+}
+
+function plausible(flight: Flight): boolean {
+  const altitude = flight.baroAltitude;
+  const speed = flight.velocity;
+  return altitude != null && speed != null && altitude <= MAX_PLAUSIBLE_M && speed <= MAX_PLAUSIBLE_MS;
+}
+
+function best(flights: Flight[], accept: (flight: Flight) => boolean, score: (flight: Flight) => number): Flight | null {
+  let winner: Flight | null = null;
+  for (const flight of flights) {
+    if (!plausible(flight) || !accept(flight)) continue;
+    if (!winner || score(flight) > score(winner)) winner = flight;
+  }
+  return winner;
+}
+
+export function highestFlight(airborne: Flight[]): Flight | null {
+  return best(airborne, (flight) => flight.velocity! >= MIN_SPEED_AT_HEIGHT_MS, (flight) => flight.baroAltitude!);
+}
+
+export function fastestFlight(airborne: Flight[]): Flight | null {
+  return best(airborne, (flight) => flight.baroAltitude! >= MIN_HEIGHT_AT_SPEED_M, (flight) => flight.velocity!);
+}
+
+export function northAtlanticCount(airborne: Flight[]): number {
+  const { west, east, south, north } = NORTH_ATLANTIC;
+  return airborne.filter(({ longitude, latitude }) => (
+    longitude >= west && longitude <= east && latitude >= south && latitude <= north
+  )).length;
+}
+
+/**
+ * The densest patch of sky. Aircraft are binned on a coarse grid and every occupied cell is scored
+ * by its neighbours, weighted by true distance, so cells near the poles are not favoured for being
+ * small.
+ */
+export function busiestArea(airborne: Flight[], airports: Iterable<AirportRow> = []): BusiestArea | null {
+  if (!airborne.length) return null;
+  const columns = Math.round(360 / CELL_DEG);
+  const rows = Math.round(180 / CELL_DEG);
+  const cells = new Float64Array(columns * rows);
+  for (const { longitude, latitude } of airborne) {
+    const column = Math.floor((((longitude + 180) % 360 + 360) % 360) / CELL_DEG) % columns;
+    const row = Math.min(rows - 1, Math.max(0, Math.floor((latitude + 90) / CELL_DEG)));
+    cells[row * columns + column] += 1;
+  }
+
+  const cellRadiusM = CELL_DEG * 111_195;
+  const reach = Math.ceil((2.5 * KERNEL_M) / cellRadiusM);
+  let peak = -1;
+  let peakScore = 0;
+  for (let index = 0; index < cells.length; index++) {
+    if (!cells[index]) continue;
+    const row = Math.floor(index / columns);
+    let score = 0;
+    for (let r = Math.max(0, row - reach); r <= Math.min(rows - 1, row + reach); r++) {
+      const squeeze = Math.max(0.15, Math.cos(((r + 0.5) * CELL_DEG - 90) * DEG));
+      const across = Math.min(columns >> 1, Math.ceil(reach / squeeze));
+      const dy = (r - row) * cellRadiusM;
+      for (let c = -across; c <= across; c++) {
+        const count = cells[r * columns + ((index % columns) + c + columns) % columns];
+        if (!count) continue;
+        const dx = c * cellRadiusM * squeeze;
+        score += count * Math.exp(-(dx * dx + dy * dy) / (2 * KERNEL_M * KERNEL_M));
+      }
+    }
+    if (score > peakScore) {
+      peakScore = score;
+      peak = index;
+    }
+  }
+
+  const seed: [number, number] = [
+    ((peak % columns) + 0.5) * CELL_DEG - 180,
+    (Math.floor(peak / columns) + 0.5) * CELL_DEG - 90,
+  ];
+  // The mean of the aircraft around the peak, taken on the sphere, is a better centre than its cell.
+  const sum = [0, 0, 0];
+  for (const { longitude, latitude } of airborne) {
+    if (distanceM(seed, [longitude, latitude]) > 1.5 * KERNEL_M) continue;
+    toNormal(longitude, latitude).forEach((value, axis) => { sum[axis] += value; });
+  }
+  const [longitude, latitude] = Math.hypot(...sum) > 0 ? fromNormal(sum[0], sum[1], sum[2]) : seed;
+  const near = airborne.filter((flight) => distanceM([longitude, latitude], [flight.longitude, flight.latitude]) <= BUSIEST_RADIUS_M);
+  return { longitude, latitude, count: near.length, city: nameArea([longitude, latitude], near, airports) };
+}
+
+/**
+ * Names a place after the airport nearest its centre with the most low traffic around it, so a
+ * metropolis is not called by the airfield that happens to be closest.
+ */
+function nameArea(centre: [number, number], near: Flight[], airports: Iterable<AirportRow>): string | null {
+  const low = near.filter((flight) => (flight.baroAltitude ?? 0) < 4_000);
+  let closest: { city: string; distance: number } | null = null;
+  let busiest: { city: string; score: number } | null = null;
+  for (const [, iata, , city, , lat, lon] of airports) {
+    if (!iata || !city) continue;
+    const distance = distanceM(centre, [lon, lat]);
+    if (!closest || distance < closest.distance) closest = { city, distance };
+    if (distance > NAMING_RADIUS_M) continue;
+    const score = low.reduce((total, flight) => (
+      total + Math.exp(-((distanceM([lon, lat], [flight.longitude, flight.latitude]) / 25_000) ** 2))
+    ), 0);
+    if (score >= 1 && (!busiest || score > busiest.score)) busiest = { city, score };
+  }
+  return busiest?.city ?? closest?.city ?? null;
+}
+
+/**
+ * Where the line between day and night crosses a latitude: `dusk` has the Sun setting, `dawn`
+ * rising. Null inside a polar day or night.
+ */
+export function terminatorLongitude(latitude: number, timeMs: number, edge: 'dusk' | 'dawn'): number | null {
+  const [sunLongitude, declination] = subsolarPoint(timeMs);
+  const cosine = -Math.tan(latitude * DEG) * Math.tan(declination * DEG);
+  if (Math.abs(cosine) >= 1) return null;
+  const hourAngle = Math.acos(cosine) / DEG;
+  const longitude = sunLongitude + (edge === 'dusk' ? hourAngle : -hourAngle);
+  return ((longitude + 540) % 360) - 180;
+}
+
+/** Every number the introduction and the tour quote, for one instant. */
+export function skyInsights(flights: Iterable<Flight>, timeMs: number, airports: Iterable<AirportRow> = []): SkyInsights {
+  const all = [...flights];
+  const airborne = airborneAt(all, timeMs);
+  return {
+    time: timeMs,
+    total: all.length,
+    airborne: airborne.length,
+    light: lightSplit(airborne, timeMs),
+    phases: phaseCounts(all),
+    highest: highestFlight(airborne),
+    fastest: fastestFlight(airborne),
+    busiest: busiestArea(airborne, airports),
+    northAtlantic: northAtlanticCount(airborne),
+  };
+}

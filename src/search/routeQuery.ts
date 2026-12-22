@@ -1,4 +1,4 @@
-import type { AirlineRow, AirportRow, FlightRecord } from '../services/staticData';
+import { recordedRoute, type AirlineRow, type AirportRow, type FlightRecord } from '../services/staticData';
 import type { FlightSearchResult } from '../types/flight';
 
 /** A parsed `AAA-BBB` / `AAA to BBB` / `AAA→BBB` route query. */
@@ -25,24 +25,31 @@ export function resolveAirportCode(code: string, airports: Map<string, AirportRo
   return null;
 }
 
-function airportLabel(icao: string | null, airports: Map<string, AirportRow>): string {
-  if (!icao) return '—';
+/** The code passengers know where there is one, else the ICAO code. */
+export function airportCode(icao: string, airports: Map<string, AirportRow>): string {
   return airports.get(icao)?.[1] ?? icao;
 }
 
-function recordToResult(
+/** "ORD → DEN", or an empty string unless both ends of a journey are known. */
+export function routeLabel(record: FlightRecord, airports: Map<string, AirportRow>): string {
+  const { dep, arr } = recordedRoute(record);
+  return dep && arr ? `${airportCode(dep, airports)} → ${airportCode(arr, airports)}` : '';
+}
+
+/** An indexed flight as a search result. */
+export function toSearchResult(
   record: FlightRecord,
   airports: Map<string, AirportRow>,
   airlines: Map<string, AirlineRow>,
 ): FlightSearchResult {
-  const airline = record.al ? airlines.get(record.al) : undefined;
   return {
     icao24: record.icao24,
     callsign: record.cs,
-    airline: airline?.[2] ?? record.al ?? 'Unknown airline',
+    airline: (record.al && airlines.get(record.al)?.[2]) || '',
     flightNumber: record.cs?.trim() || record.icao24.toUpperCase(),
-    route: `${airportLabel(record.dep.ap, airports)} → ${airportLabel(record.arr.ap, airports)}`,
+    route: routeLabel(record, airports),
     status: 'active',
+    recordId: record.id,
   };
 }
 
@@ -85,9 +92,8 @@ export function searchFlightIndex(
     const arrIcao = resolveAirportCode(route.arr, airports);
     if (depIcao && arrIcao) {
       for (const record of records) {
-        if (record.dep.ap === depIcao && record.arr.ap === arrIcao) {
-          matches.push(record);
-        }
+        const { dep, arr } = recordedRoute(record);
+        if (dep === depIcao && arr === arrIcao) matches.push(record);
       }
     }
   } else {
@@ -101,5 +107,5 @@ export function searchFlightIndex(
   // Exact callsign/flight-number hits outrank other matches; loaded aircraft outrank unloaded ones.
   matches.sort((a, b) => Number(loadedIcao24.has(b.icao24)) - Number(loadedIcao24.has(a.icao24)));
 
-  return matches.slice(0, 8).map((record) => recordToResult(record, airports, airlines));
+  return matches.slice(0, 8).map((record) => toSearchResult(record, airports, airlines));
 }

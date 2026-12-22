@@ -26,8 +26,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (this.state.hasError) {
       return (
         this.props.fallback ?? (
-          <div className="flex h-full items-center justify-center bg-slate-950 text-sm text-slate-200">
-            Globe failed to load. WebGL may not be supported in this browser.
+          <div className="flex h-full items-center justify-center bg-space p-6 text-center text-ink">
+            The globe could not start. This browser may not support WebGL.
           </div>
         )
       );
