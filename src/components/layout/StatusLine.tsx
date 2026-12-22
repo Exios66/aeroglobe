@@ -45,7 +45,7 @@ export function StatusLine() {
   return (
     <>
       <p className="figures text-ink/85" aria-busy={isLoading}>
-        {text}
+        <span className="block text-balance">{text}</span>
         {projected && <span className="block text-projected">{projected}</span>}
         {note && <span className="block text-muted">{note}</span>}
         {missing && <span className="block text-muted">{describeMissing(missing)}</span>}

@@ -64,11 +64,24 @@ const LAMPS_FULL_FROM_M = 1_500_000;
 const LAMPS_FAINT_BELOW_M = 100_000;
 const LAMPS_FAINT = 0.1;
 
+/** 0 at the lower height, 1 at the upper, and an even, eased climb in the logarithm between them. */
+function riseWithHeight(cameraHeightM: number, lowM: number, highM: number): number {
+  const t = Math.min(1, Math.max(0, Math.log(Math.max(1, cameraHeightM) / lowM) / Math.log(highM / lowM)));
+  return t * t * (3 - 2 * t);
+}
+
 /** Strength of the city lights. Low over a city their pictures blur into a wash that hides the traffic. */
 export function lampStrength(cameraHeightM: number): number {
-  const rise = Math.log(Math.max(1, cameraHeightM) / LAMPS_FAINT_BELOW_M) / Math.log(LAMPS_FULL_FROM_M / LAMPS_FAINT_BELOW_M);
-  const t = Math.min(1, Math.max(0, rise));
-  return LAMPS_FAINT + (1 - LAMPS_FAINT) * t * t * (3 - 2 * t);
+  return LAMPS_FAINT + (1 - LAMPS_FAINT) * riseWithHeight(cameraHeightM, LAMPS_FAINT_BELOW_M, LAMPS_FULL_FROM_M);
+}
+
+/** Coasts and borders show in full from the first height up, and not at all from the second down. */
+const OUTLINES_FULL_FROM_M = 700_000;
+const OUTLINES_GONE_BELOW_M = 180_000;
+
+/** Strength of the coasts and borders over the satellite picture, whose own coast is truer up close. */
+export function outlineStrength(cameraHeightM: number): number {
+  return riseWithHeight(cameraHeightM, OUTLINES_GONE_BELOW_M, OUTLINES_FULL_FROM_M);
 }
 
 /** Colour of space, matching `--space` in index.css. */
@@ -346,15 +359,18 @@ export function createEnvironment(viewer: Viewer): Environment {
     if (!destroyed) scene.requestRender();
   };
 
-  /** Cesium reads the strength as it draws, so following the camera asks for no frames of its own. */
-  const dimLamps = () => {
-    const nightAlpha = lampStrength(viewer.camera.positionCartographic.height);
+  /** Cesium reads the strengths as it draws, so following the camera asks for no frames of its own. */
+  const followHeight = () => {
+    const { height } = viewer.camera.positionCartographic;
+    const nightAlpha = lampStrength(height);
     for (const slot of ['night', 'nightDetail'] as const) {
       const layer = placed.get(slot);
       if (layer) layer.nightAlpha = nightAlpha;
     }
+    const outlines = placed.get('lines');
+    if (outlines) outlines.alpha = outlineStrength(height);
   };
-  const stopDimming = scene.preRender.addEventListener(dimLamps);
+  const stopFollowing = scene.preRender.addEventListener(followHeight);
 
   const pictures = new Map<'day' | 'night', ImageBitmap>();
   const loading = new Set<string>();
@@ -504,8 +520,8 @@ export function createEnvironment(viewer: Viewer): Environment {
     const lift = settings.atmosphere && satellite ? 1 : 1.5;
     for (const slot of ['day', 'dayDetail'] as const) style(slot, { ...PLAIN, brightness: lift });
     for (const slot of ['night', 'nightDetail'] as const) style(slot, { ...PLAIN, brightness: LAMP_LIFT, dayAlpha: 0 });
-    dimLamps();
     for (const slot of ['lines', 'graticule'] as const) style(slot, lit ? LIT_OVERLAY : PLAIN);
+    followHeight();
     return { lit, chart };
   };
 
@@ -583,7 +599,7 @@ export function createEnvironment(viewer: Viewer): Environment {
     update,
     destroy() {
       destroyed = true;
-      stopDimming();
+      stopFollowing();
       glowSwitches.delete(viewer);
       for (const slot of SLOTS) drop(slot);
       for (const picture of pictures.values()) picture.close();

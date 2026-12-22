@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { globeCredits, lampStrength } from '../../src/globe/environment';
+import { globeCredits, lampStrength, outlineStrength } from '../../src/globe/environment';
 import { dayGrade, lampGrade, narrowStars, skyGrade } from '../../src/globe/pictures';
 
 const graded = (grade: (pixels: Uint8ClampedArray) => void, rgb: [number, number, number]) => {
@@ -40,6 +40,16 @@ describe('lampStrength', () => {
   });
 });
 
+describe('outlineStrength', () => {
+  it('is full over a continent and gone where the drawn coast would cut across the real one', () => {
+    expect(outlineStrength(15_000_000)).toBe(1);
+    expect(outlineStrength(700_000)).toBeCloseTo(1, 6);
+    expect(outlineStrength(400_000)).toBeGreaterThan(0.3);
+    expect(outlineStrength(180_000)).toBeCloseTo(0, 6);
+    expect(outlineStrength(-20)).toBe(0);
+  });
+});
+
 describe('picture grading', () => {
   // Colours sampled from the bundled pictures.
   it('keeps lamps and drops moonlit ground', () => {
@@ -48,6 +58,15 @@ describe('picture grading', () => {
     expect(graded(lamp, [11, 58, 81])[3]).toBe(0); // the Sahara by moonlight
     expect(graded(lamp, [11, 60, 82])[3]).toBe(0); // Antarctica
     expect(graded(lamp, [1, 14, 30])[3]).toBe(0); // the Atlantic
+  });
+
+  it('gives the nearly black pixels of a lake one even blue, and leaves shaded forest alone', () => {
+    const day = dayGrade('day');
+    const lake = ([[0, 5, 9], [1, 7, 5], [2, 8, 4]] as [number, number, number][]).map((rgb) => graded(day, rgb));
+    for (const pixel of lake) expect(pixel).toEqual(lake[0]);
+    expect(lake[0][2]).toBeGreaterThan(lake[0][0] * 2);
+    const [r, g, b] = graded(day, [6, 18, 0]);
+    expect(g).toBeGreaterThan(Math.max(r, b));
   });
 
   it('keeps water blue and darker than land, and snow short of white', () => {

@@ -40,7 +40,8 @@ export function dayGrade(theme: Theme): Grade {
       const g = pixels[i + 1];
       const b = pixels[i + 2];
       const warmest = Math.max(r, g);
-      const water = clamp01((b - warmest * 1.12) / (b * 0.22 + 2));
+      // Seas are blue in these pictures and lakes nearly black, darker than any land.
+      const water = Math.max(clamp01((b - warmest * 1.12) / (b * 0.22 + 2)), clamp01((15 - warmest) / 6));
       const depth = clamp01((b - 48) / 95);
       const luma = 0.3 * r + 0.59 * g + 0.11 * b;
       for (let c = 0; c < 3; c++) {

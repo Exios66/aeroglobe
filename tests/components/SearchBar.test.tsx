@@ -101,13 +101,13 @@ describe('SearchBar', () => {
   });
 
   it('flies to an airport and then lists its flights', async () => {
-    const flyTo = vi.fn();
-    useGlobeApi.setState({ api: { flyTo } as unknown as GlobeApi });
+    const flyOver = vi.fn();
+    useGlobeApi.setState({ api: { flyOver } as unknown as GlobeApi });
     const { user, input } = setup();
     await user.type(input, 'chicago');
     const group = await screen.findByRole('group', { name: 'Airports' });
     await user.click(within(group).getByRole('option', { name: /ORD/ }));
-    expect(flyTo).toHaveBeenCalledWith(expect.objectContaining({ longitude: -87.9, latitude: 41.98 }));
+    expect(flyOver).toHaveBeenCalledWith(expect.objectContaining({ longitude: -87.9, latitude: 41.98 }));
     expect(await screen.findByRole('option', { name: /UAL99/ })).toHaveTextContent('ORD → DEN');
   });
 
