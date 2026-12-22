@@ -14,7 +14,7 @@ Recorded air traffic on a 3D Earth, lit by the Sun as it was at that moment. Pic
 ## What it does
 
 - **Shows a whole recording at once**, more than 11,000 aircraft in the current one, each drawn as a point of light far away and as a lit airframe close up. Colour is altitude, from amber near the ground to pale blue at cruise.
-- **Keeps recorded, projected and simulated apart.** The public recording lasts about a minute, so AeroGlobe projects the traffic onward for an hour. Projected motion says so in words, is dashed where it is drawn, and fades as it becomes less certain. The sample day is simulated and says so everywhere.
+- **Keeps recorded, projected and simulated apart.** The public recording covers about half a minute, so AeroGlobe projects the traffic onward for an hour. Projected motion says so in words, is dashed where it is drawn, and fades as it becomes less certain. The sample day is simulated and says so everywhere.
 - **Lights the globe correctly.** Day, night, twilight and city lights follow the Sun's position at the time on the clock.
 - **Follows a flight.** Orbit it or fly behind it, with heading, bank, altitude, speed, Mach, outside temperature and the height of the Sun beside it.
 - **Finds things.** Search by callsign, airline, airport or route, such as `ORD-DEN` or `jfk to lhr`. Filter by altitude, phase, region and airline.
@@ -114,6 +114,7 @@ An optional `GITHUB_TOKEN` raises GitHub API rate limits. Attribution: "© adsb.
 ## Data and credits
 
 - Flight data: [The OpenSky Network](https://opensky-network.org), CC BY-NC 4.0; adsb.lol contributors, ODbL.
+- Airport and airline names: [OurAirports](https://ourairports.com), public domain, and [OpenFlights](https://openflights.org), ODbL. Details are in [`pipeline/inputs/SOURCES.md`](pipeline/inputs/SOURCES.md).
 - Imagery: NASA Earth Observatory. Coastlines and borders: Natural Earth. Details are in [`public/textures/SOURCES.md`](public/textures/SOURCES.md).
 - Time zones and optional street tiles: © OpenStreetMap contributors, ODbL.
 - Typefaces: B612 and Archivo, SIL Open Font License.
