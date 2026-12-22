@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-22T19:37:25.309Z",
+  "generatedAt": "2026-12-22T23:01:45.250Z",
   "days": [
     {
       "date": "2026-11-08",
@@ -164,145 +164,145 @@
         {
           "h": 0,
           "file": "tracks/2026-10-12/00.json",
-          "bytes": 67678,
+          "bytes": 67679,
           "aircraft": 343
         },
         {
           "h": 1,
           "file": "tracks/2026-10-12/01.json",
-          "bytes": 69501,
+          "bytes": 69499,
           "aircraft": 346
         },
         {
           "h": 2,
           "file": "tracks/2026-10-12/02.json",
-          "bytes": 70560,
+          "bytes": 70556,
           "aircraft": 356
         },
         {
           "h": 3,
           "file": "tracks/2026-10-12/03.json",
-          "bytes": 71088,
+          "bytes": 71081,
           "aircraft": 366
         },
         {
           "h": 4,
           "file": "tracks/2026-10-12/04.json",
-          "bytes": 72849,
+          "bytes": 72848,
           "aircraft": 374
         },
         {
           "h": 5,
           "file": "tracks/2026-10-12/05.json",
-          "bytes": 72229,
+          "bytes": 72221,
           "aircraft": 384
         },
         {
           "h": 6,
           "file": "tracks/2026-10-12/06.json",
-          "bytes": 75614,
+          "bytes": 75602,
           "aircraft": 378
         },
         {
           "h": 7,
           "file": "tracks/2026-10-12/07.json",
-          "bytes": 74409,
+          "bytes": 74401,
           "aircraft": 371
         },
         {
           "h": 8,
           "file": "tracks/2026-10-12/08.json",
-          "bytes": 78266,
+          "bytes": 78267,
           "aircraft": 378
         },
         {
           "h": 9,
           "file": "tracks/2026-10-12/09.json",
-          "bytes": 76565,
+          "bytes": 76556,
           "aircraft": 380
         },
         {
           "h": 10,
           "file": "tracks/2026-10-12/10.json",
-          "bytes": 73245,
+          "bytes": 73230,
           "aircraft": 383
         },
         {
           "h": 11,
           "file": "tracks/2026-10-12/11.json",
-          "bytes": 84590,
+          "bytes": 84575,
           "aircraft": 412
         },
         {
           "h": 12,
           "file": "tracks/2026-10-12/12.json",
-          "bytes": 83727,
+          "bytes": 83718,
           "aircraft": 419
         },
         {
           "h": 13,
           "file": "tracks/2026-10-12/13.json",
-          "bytes": 90813,
+          "bytes": 90797,
           "aircraft": 440
         },
         {
           "h": 14,
           "file": "tracks/2026-10-12/14.json",
-          "bytes": 90278,
+          "bytes": 90276,
           "aircraft": 446
         },
         {
           "h": 15,
           "file": "tracks/2026-10-12/15.json",
-          "bytes": 90252,
+          "bytes": 90245,
           "aircraft": 467
         },
         {
           "h": 16,
           "file": "tracks/2026-10-12/16.json",
-          "bytes": 88007,
+          "bytes": 87997,
           "aircraft": 459
         },
         {
           "h": 17,
           "file": "tracks/2026-10-12/17.json",
-          "bytes": 85872,
+          "bytes": 85860,
           "aircraft": 431
         },
         {
           "h": 18,
           "file": "tracks/2026-10-12/18.json",
-          "bytes": 79359,
+          "bytes": 79338,
           "aircraft": 387
         },
         {
           "h": 19,
           "file": "tracks/2026-10-12/19.json",
-          "bytes": 72049,
+          "bytes": 72038,
           "aircraft": 371
         },
         {
           "h": 20,
           "file": "tracks/2026-10-12/20.json",
-          "bytes": 74789,
+          "bytes": 74783,
           "aircraft": 369
         },
         {
           "h": 21,
           "file": "tracks/2026-10-12/21.json",
-          "bytes": 70491,
+          "bytes": 70481,
           "aircraft": 350
         },
         {
           "h": 22,
           "file": "tracks/2026-10-12/22.json",
-          "bytes": 70333,
+          "bytes": 70324,
           "aircraft": 358
         },
         {
           "h": 23,
           "file": "tracks/2026-10-12/23.json",
-          "bytes": 69045,
+          "bytes": 69043,
           "aircraft": 357
         }
       ],
