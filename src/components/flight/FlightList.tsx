@@ -7,7 +7,13 @@ import { cn } from '../../utils/cn';
 
 const PAGE_SIZE = 100;
 
-export function FlightList() {
+type FlightListProps = {
+  /** True until the first flights arrive, so an empty list is not mistaken for filters that match nothing. */
+  isLoading?: boolean;
+};
+
+/** Lists the visible flights by altitude, one page at a time. */
+export function FlightList({ isLoading = false }: FlightListProps) {
   const sidebarOpen = useUiStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUiStore((state) => state.setSidebarOpen);
   const selectFlight = useFlightStore((state) => state.selectFlight);
@@ -20,6 +26,7 @@ export function FlightList() {
     setPagination({ filterKey, page: 0 });
   }
   const flights = useVisibleFlights();
+  const waiting = useFlightStore((state) => state.flights.size === 0) && isLoading;
 
   const sortedFlights = useMemo(() => {
     return [...flights].sort((left, right) => (right.baroAltitude ?? 0) - (left.baroAltitude ?? 0));
@@ -43,7 +50,7 @@ export function FlightList() {
       <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
         <div>
           <div className="text-sm font-semibold text-white">Air Traffic</div>
-          <div className="text-xs text-slate-400">{formatFlightCount(sortedFlights.length)}</div>
+          <div className="text-xs text-slate-400">{waiting ? 'Loading…' : formatFlightCount(sortedFlights.length)}</div>
         </div>
         <button
           type="button"
@@ -84,7 +91,7 @@ export function FlightList() {
 
         {sortedFlights.length === 0 && (
           <div className="rounded-2xl border border-dashed border-white/10 p-4 text-sm text-slate-400">
-            No flights match the current filters.
+            {waiting ? 'Loading flights…' : 'No flights match the current filters.'}
           </div>
         )}
       </div>

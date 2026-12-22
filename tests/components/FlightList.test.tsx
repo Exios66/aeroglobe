@@ -53,6 +53,14 @@ describe('FlightList', () => {
     expect(screen.getByLabelText('Next flights')).toBeDisabled();
   });
 
+  it('blames the filters only once flights have loaded', () => {
+    const { rerender } = render(<FlightList isLoading />);
+    expect(screen.getByText('Loading flights…')).toBeInTheDocument();
+    expect(screen.queryByText(/No flights match/)).not.toBeInTheDocument();
+    rerender(<FlightList />);
+    expect(screen.getByText('No flights match the current filters.')).toBeInTheDocument();
+  });
+
   it('searches flights beyond the current page and returns filters to their first page', async () => {
     const user = userEvent.setup();
     useFlightStore.getState().setFlights(Array.from({ length: 250 }, (_, index) => aircraft(index)));

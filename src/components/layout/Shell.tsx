@@ -45,7 +45,7 @@ export function Shell() {
         </ErrorBoundary>
       </div>
 
-      <TopBar liveCount={visibleFlights.length} lastUpdated={lastUpdated} source={source} />
+      <TopBar liveCount={visibleFlights.length} lastUpdated={lastUpdated} source={source} isLoading={isLoading} />
 
       <div className="pointer-events-none absolute inset-x-3 top-[7.25rem] z-30 flex justify-center md:inset-x-4 md:top-40 md:z-50 max-md:top-[10.5rem]">
         <div className="pointer-events-auto w-full max-w-xl">
@@ -54,7 +54,7 @@ export function Shell() {
       </div>
 
       <FilterPanel />
-      <FlightList />
+      <FlightList isLoading={isLoading} />
       <FlightCard onViewRoute={handleViewRoute} />
       {timelineOpen && <TimeScrubber />}
       <TzHoverChip />
@@ -62,7 +62,7 @@ export function Shell() {
 
       {(isLoading || error) && (
         <div className="absolute bottom-4 left-4 z-50 max-w-md rounded-2xl border border-white/10 bg-slate-950/85 px-4 py-3 text-sm shadow-glass backdrop-blur">
-          {isLoading && <div className="text-slate-300">Loading global flight traffic...</div>}
+          {isLoading && <div className="text-slate-300">Loading flights…</div>}
           {error && (
             <div className="flex items-center gap-3">
               <span className="text-amber-300">{error}</span>
