@@ -15,6 +15,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 type TopBarProps = {
   liveCount: number;
+  isLoading?: boolean;
   lastUpdated: Date | null;
   source: string | null;
 };
@@ -25,8 +26,12 @@ function isNarrowViewport(): boolean {
     && window.matchMedia('(max-width: 767px)').matches;
 }
 
-/** Displays traffic count, update age, and a source label, with controls for shared panel visibility and globe skin. */
-export function TopBar({ liveCount, lastUpdated, source }: TopBarProps) {
+/**
+ * Displays a title that matches the data source (live only when polling OpenSky), the traffic count, update age
+ * and a source label, with controls for shared panel visibility and globe skin.
+ */
+export function TopBar({ liveCount, lastUpdated, source, isLoading = false }: TopBarProps) {
+  const isLive = source === 'opensky';
   const globeSkin = useUiStore((state) => state.globeSkin);
   const setGlobeSkin = useUiStore((state) => state.setGlobeSkin);
   const sidebarOpen = useUiStore((state) => state.sidebarOpen);
@@ -42,18 +47,24 @@ export function TopBar({ liveCount, lastUpdated, source }: TopBarProps) {
     <header className="absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-2 shadow-glass backdrop-blur md:inset-x-4 md:top-4 md:w-auto md:max-w-none md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-4 md:px-5 md:py-4">
       <div className="min-w-0">
         <div className="text-xs uppercase tracking-[0.35em] text-cyan-300">AeroGlobe</div>
-        <div className="truncate text-base font-semibold text-white md:text-lg">Live global flight operations</div>
+        <div className="truncate text-base font-semibold text-white md:text-lg">{isLive ? 'Live global flights' : 'Recorded global flights'}</div>
       </div>
 
       <div className="hidden items-center gap-3 rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 md:flex">
-        <span className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(74,222,128,0.8)]" />
-        <span>{liveCount.toLocaleString()} tracked</span>
-        <span className="text-slate-500">|</span>
-        <span>{formatRelativeTime(lastUpdated)}</span>
-        <span className="text-slate-500">|</span>
-        <span className="capitalize text-slate-400">
-          {(source && SOURCE_LABELS[source]) || 'warming up'}
-        </span>
+        {isLive && <span data-testid="live-dot" className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(74,222,128,0.8)]" />}
+        {isLoading && liveCount === 0 ? (
+          <span>Loading flights…</span>
+        ) : (
+          <>
+            <span>{liveCount.toLocaleString()} aircraft</span>
+            <span className="text-slate-500">|</span>
+            <span>{formatRelativeTime(lastUpdated)}</span>
+            <span className="text-slate-500">|</span>
+            <span className="capitalize text-slate-400">
+              {(source && SOURCE_LABELS[source]) || 'warming up'}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="flex w-full max-w-full flex-wrap items-center gap-2 md:w-auto">

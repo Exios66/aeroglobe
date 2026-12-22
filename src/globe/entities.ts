@@ -1,5 +1,4 @@
 import {
-  Camera,
   Cartesian2,
   Cartesian3,
   Color,

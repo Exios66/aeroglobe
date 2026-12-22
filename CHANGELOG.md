@@ -16,6 +16,11 @@ Two stacked PRs driven by the in-repo autoresearch loop (see `docs/autoresearch/
 - **Accessibility**: inert closed panels, ARIA combobox search, Esc-closable non-modal dialogs, focus management, `prefers-reduced-motion`; hour-chunk failure fallback with unavailable-hour marking and a Retry control on catalog errors; live `bbox` request validation (400).
 - **autoresearch infrastructure**: in-repo skill (Claude Code + OpenCode), cross-session installer (`scripts/install-autoresearch.sh`), hillclimb contract `docs/autoresearch/HILLCLIMB.md`, and evidence screenshots in `docs/autoresearch/evidence/`.
 
+### Changed
+
+- The title, page description and panels no longer call recorded data live: the title reads "Recorded global flights" and the green dot is gone unless the app is polling OpenSky.
+- While data loads, the top bar and flight list say so instead of showing "0 tracked" and "No flights match the current filters."
+
 ### Testing
 
 - Expanded from 402 to 449 tests across 55 suites; the verification floor is `lint → tsc → test → fixtures build → build:check`, exercised by every kept iteration.

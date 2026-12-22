@@ -40,7 +40,7 @@ describe('Shell', () => {
 
     // let the mocked static load settle so state updates land inside act(), then confirm the
     // hook actually requested the static catalog and newest hour chunk through the data base.
-    await waitFor(() => expect(screen.queryByText(/Loading global flight traffic/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Loading flights/)).toBeNull());
     const fetchMock = globalThis.fetch as unknown as { mock: { calls: unknown[][] } };
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
     expect(urls).toContain('/data/catalog.json');

@@ -141,7 +141,7 @@ export function FlightCard({ onViewRoute }: FlightCardProps) {
       )}
       {!loading && !detail && (
         <div className="mb-4 rounded-2xl border border-amber-400/20 bg-amber-400/5 px-4 py-3 text-sm text-amber-200">
-          Route details unavailable. Showing partial aircraft data from the live feed.
+          Route details unavailable. Showing the aircraft data that was recorded.
         </div>
       )}
 

@@ -58,7 +58,7 @@ export function FilterPanel() {
       <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
         <div>
           <div className="text-sm font-semibold text-white">Filters</div>
-          <div className="text-xs text-slate-400">Refine the live traffic view.</div>
+          <div className="text-xs text-slate-400">Choose which flights to show.</div>
         </div>
         <div className="flex gap-2">
           <button
