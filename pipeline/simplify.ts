@@ -21,6 +21,9 @@ export function sedError(p: TrackPoint, a: TrackPoint, b: TrackPoint): { horizM:
   return { horizM, vertFt };
 }
 
+/** The motion model too takes an aircraft on the ground for parked across a longer gap than this. */
+const PARKED_GAP_S = 180;
+
 export function onTheHour(point: TrackPoint): boolean {
   return point.t % 3600 === 0;
 }
@@ -28,6 +31,7 @@ export function onTheHour(point: TrackPoint): boolean {
 /**
  * Adds a point at every UTC hour the track passes through without one, interpolated between its
  * neighbours. Between a point on the ground and one in the air, the earlier one says which it is.
+ * Between two on the ground that lie far apart the aircraft stood still.
  */
 export function markHours(points: TrackPoint[]): TrackPoint[] {
   const out = points.slice(0, 1);
@@ -41,7 +45,7 @@ export function markHours(points: TrackPoint[]): TrackPoint[] {
         lon: wrapLonDelta(a.lon + f * wrapLonDelta(b.lon - a.lon)),
         altFt: a.altFt !== null && b.altFt !== null ? a.altFt + f * (b.altFt - a.altFt) : a.altFt,
         ground: a.ground,
-        gsKt: a.gsKt + f * (b.gsKt - a.gsKt),
+        gsKt: a.ground && b.ground && b.t - a.t > PARKED_GAP_S ? 0 : a.gsKt + f * (b.gsKt - a.gsKt),
         trk: normalizeDegrees(a.trk + f * headingDelta(a.trk, b.trk)),
         cs: a.cs,
       });

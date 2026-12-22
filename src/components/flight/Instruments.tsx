@@ -112,13 +112,18 @@ function Compass({ sample, color }: { sample: FlightSample; color: string }) {
   );
 }
 
-function Figure({ label, quantity }: { label: string; quantity: Quantity }) {
+/** One reading; null for one that was not reported. */
+function Figure({ label, quantity }: { label: string; quantity: Quantity | null }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted">{label}</dt>
       <dd className="figures mt-0.5 whitespace-nowrap">
-        <span className="display text-[1.375rem]">{quantity.value}</span>
-        <span className="ml-1 text-xs text-muted">{quantity.unit}</span>
+        {quantity ? (
+          <>
+            <span className="display text-[1.375rem]">{quantity.value}</span>
+            <span className="ml-1 text-xs text-muted">{quantity.unit}</span>
+          </>
+        ) : <span className="leading-[1.375rem] text-muted">Not reported</span>}
       </dd>
     </div>
   );
@@ -133,7 +138,7 @@ export function Instruments({ sample }: { sample: FlightSample }) {
       <Compass sample={sample} color={altitudeCss(metersToFeet(sample.altitudeM), palette)} />
       <dl className="mt-3 flex justify-between gap-3">
         <Figure label="Altitude" quantity={sample.onGround ? { value: 'Ground', unit: '' } : altitudeQuantity(sample.altitudeM, units)} />
-        <Figure label="Ground speed" quantity={speedQuantity(sample.speedMs, units)} />
+        <Figure label="Ground speed" quantity={sample.speedKnown ? speedQuantity(sample.speedMs, units) : null} />
         <Figure label="Vertical speed" quantity={climbQuantity(sample.verticalMs, units)} />
       </dl>
     </section>

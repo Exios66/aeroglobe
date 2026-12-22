@@ -13,7 +13,7 @@ Recorded air traffic on a 3D Earth, lit by the Sun as it was at that moment. Pic
 
 ## What it does
 
-- **Shows every aircraft in a recording at once**, more than 12,000 in the current one, each drawn as a point of light far away and as a lit airframe close up. Colour is altitude, from amber near the ground to pale blue at cruise.
+- **Shows a whole recording at once**, more than 11,000 aircraft in the current one, each drawn as a point of light far away and as a lit airframe close up. Colour is altitude, from amber near the ground to pale blue at cruise.
 - **Keeps recorded, projected and simulated apart.** The public recording lasts about a minute, so AeroGlobe projects the traffic onward for an hour. Projected motion says so in words, is dashed where it is drawn, and fades as it becomes less certain. The sample day is simulated and says so everywhere.
 - **Lights the globe correctly.** Day, night, twilight and city lights follow the Sun's position at the time on the clock.
 - **Follows a flight.** Orbit it or fly behind it, with heading, bank, altitude, speed, Mach, outside temperature and the height of the Sun beside it.
@@ -22,7 +22,7 @@ Recorded air traffic on a 3D Earth, lit by the Sun as it was at that moment. Pic
 - **Keeps a personal logbook** in your browser, with arcs on the globe, totals, and JSON and CSV import and export. Nothing is uploaded.
 - **Adapts.** Night and day themes, phone and desktop layouts, keyboard use, reduced motion, three levels of drawing quality, and links that reopen the same view.
 
-Press `/` to search and the space bar to play or pause. With the globe in focus, the arrow keys turn it and plus and minus zoom.
+Press `/` to search and the space bar to play or pause. With the globe in focus, the arrow keys turn it, and plus and minus zoom.
 
 ## How it works
 

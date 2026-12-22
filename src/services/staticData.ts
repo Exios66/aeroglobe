@@ -321,10 +321,22 @@ export async function loadLatestStates(
   const airports = new Map(airportRows.map((row) => [row[0], row]));
   const airlines = new Map(airlineRows.map((row) => [row[0], row]));
   const byId = new Map(records.map((record) => [record.id, record]));
+  const byAirframe = new Map<string, FlightRecord[]>();
+  for (const record of [...records].sort((a, b) => a.dep.t - b.dep.t)) {
+    const legs = byAirframe.get(record.icao24);
+    if (legs) legs.push(record);
+    else byAirframe.set(record.icao24, [record]);
+  }
 
   const enriched: Flight[] = states.map(({ recordId, ...state }) => {
-    const record = recordId ? byId.get(recordId) : undefined;
-    return record ? { ...state, detail: buildFlightDetail(record, airports, airlines) } : state;
+    // One that stood all hour has the leg that brought it there, or the first of its day.
+    const legs = byAirframe.get(state.icao24) ?? [];
+    const record = (recordId ? byId.get(recordId) : undefined)
+      ?? legs.filter(({ dep }) => dep.t <= state.lastContact).at(-1)
+      ?? legs[0];
+    return record
+      ? { ...state, callsign: record.cs ?? state.callsign, detail: buildFlightDetail(record, airports, airlines) }
+      : state;
   });
   return {
     states: enriched,

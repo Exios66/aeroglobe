@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react';
 import { PROJECTED, type Fleet } from '../../sim/fleet';
 import { PROJECTION_HORIZON_S } from '../../sim/timeWindow';
-import { useFlightStore, useSettingsStore, type Units } from '../../store';
+import { useFlightStore, useSettingsStore, useUiStore, type Units } from '../../store';
 import { ALTITUDE_MAX_FT, ALTITUDE_STOPS } from '../../theme/altitude';
 import type { Flight } from '../../types/flight';
 import { ALTITUDE_TONE } from '../ui/altitudeTone';
@@ -31,15 +31,15 @@ interface Profile {
   projected: Point[];
 }
 
-/** Altitude over the recorded track, then over the projection if the aircraft has one. */
-export function altitudeProfile(flight: Flight, fleet: Fleet | null, project: boolean): Profile {
+/** Altitude over the recorded track, then over the aircraft's projection up to `until`, in Unix seconds; null for none. */
+export function altitudeProfile(flight: Flight, fleet: Fleet | null, until: number | null): Profile {
   const recorded = (flight.track ?? []).map(({ timestamp, altitude }): Point => [timestamp, altitude]);
   const projected: Point[] = [];
   const last = recorded.at(-1);
-  if (fleet && project && last && !flight.onGround) {
+  if (fleet && until !== null && last && until > last[0] && !flight.onGround) {
     for (let i = 1; i <= PROJECTION_STEPS; i++) {
-      const time = last[0] + (PROJECTION_HORIZON_S * i) / PROJECTION_STEPS;
-      const sample = fleet.sample(flight.icao24, time, { project, horizonS: PROJECTION_HORIZON_S });
+      const time = last[0] + ((until - last[0]) * i) / PROJECTION_STEPS;
+      const sample = fleet.sample(flight.icao24, time, { project: true, horizonS: PROJECTION_HORIZON_S });
       if (sample?.source !== PROJECTED) break;
       projected.push([time, sample.altitudeM]);
     }
@@ -53,8 +53,10 @@ export function AltitudeProfile({ flight, time, altitudeM }: { flight: Flight; t
   const id = useId().replace(/:/g, '');
   const fleet = useFlightStore((state) => state.fleet);
   const simulated = useSimulated();
-  const { projectMotion, units, altitudePalette, clock } = useSettingsStore((state) => state.settings);
-  const { recorded, projected } = useMemo(() => altitudeProfile(flight, fleet, projectMotion), [flight, fleet, projectMotion]);
+  const { units, altitudePalette, clock } = useSettingsStore((state) => state.settings);
+  // The playable range has no projection when that is off, or when the next hour's file takes over.
+  const until = useUiStore(({ timeWindow }) => (timeWindow && timeWindow.end > timeWindow.recordedEnd ? timeWindow.end / 1000 : null));
+  const { recorded, projected } = useMemo(() => altitudeProfile(flight, fleet, until), [flight, fleet, until]);
 
   const first = recorded[0];
   const last = projected.at(-1) ?? recorded.at(-1);

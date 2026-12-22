@@ -40,7 +40,7 @@ function placed(flight: Flight, sample: FlightSample): Flight {
     latitude: sample.latitude,
     // The motion model reads a missing report as 0; the panels say that it is missing.
     baroAltitude: tracked || flight.baroAltitude !== null ? sample.altitudeM : null,
-    velocity: tracked || flight.velocity !== null ? sample.speedMs : null,
+    velocity: sample.speedKnown && (tracked || flight.velocity !== null) ? sample.speedMs : null,
     trueTrack: sample.headingDeg,
     onGround: sample.onGround,
   };

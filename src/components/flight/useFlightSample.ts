@@ -30,6 +30,7 @@ function reported(flight: Flight): FlightSample {
     onGround: flight.onGround,
     headingDeg: flight.trueTrack ?? 0,
     speedMs: flight.velocity ?? 0,
+    speedKnown: flight.velocity !== null,
     verticalMs: verticalRate(flight) ?? 0,
     bankDeg: 0,
     projectedS: 0,

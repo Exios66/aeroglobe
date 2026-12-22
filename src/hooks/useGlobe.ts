@@ -98,6 +98,10 @@ export function useGlobe(viewer: Viewer | null) {
 
   const loaded = selectedId ? flights.get(selectedId) ?? null : null;
   const selected = useCurrentLeg(loaded);
+  const range = useMemo(
+    () => timeWindow(fleet, settings.projectMotion, nextHour),
+    [fleet, settings.projectMotion, nextHour],
+  );
   const options = useRef<EvaluateOptions>({ project: true, horizonS: PROJECTION_HORIZON_S, tailS: 0 });
   /** Set whenever something other than the clock changes what the next frame must show. */
   const dirty = useRef(true);
@@ -167,14 +171,12 @@ export function useGlobe(viewer: Viewer | null) {
     scene?.airports.setAirports(airports);
   }, [scene, airports]);
 
+  // Where the next hour's file takes over, a projected path would contradict it.
+  const projects = range !== null && range.end > range.recordedEnd;
   useEffect(() => {
-    scene?.selection.show(selected, fleet, {
-      palette: settings.altitudePalette,
-      theme,
-      project: settings.projectMotion,
-    });
+    scene?.selection.show(selected, fleet, { palette: settings.altitudePalette, theme, project: projects });
     viewer?.scene.requestRender();
-  }, [scene, selected, fleet, settings.altitudePalette, settings.projectMotion, theme, viewer]);
+  }, [scene, selected, fleet, settings.altitudePalette, projects, theme, viewer]);
 
   useEffect(() => {
     if (!scene) return;
@@ -211,11 +213,6 @@ export function useGlobe(viewer: Viewer | null) {
   }, [scene, followMode, selectedId, fleet]);
 
   // Clock.
-  const range = useMemo(
-    () => timeWindow(fleet, settings.projectMotion, nextHour),
-    [fleet, settings.projectMotion, nextHour],
-  );
-
   useEffect(() => {
     useUiStore.getState().setTimeWindow(range);
     if (!viewer || !range) return;

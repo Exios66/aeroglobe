@@ -9,6 +9,9 @@ The interface, the globe and the motion model are rebuilt. The data format is un
 ### Added
 
 - **Motion model**: aircraft move along smooth curves between observations and are projected up to an hour past the end of a recording, always marked as projected.
+- **One traffic view**: the globe, filters, list, search and status line all describe the same aircraft at the time on the clock.
+- **Keyboard control of the globe**, and focus that stays put when a panel, filter or entry goes away.
+- **Layouts for small and low windows**, where one panel shows at a time and the followed aircraft stays in the part of the globe left free.
 - **Real light**: day, night, twilight and city lights for the time on the clock, with an atmosphere, stars and glow.
 - **Opening view and guided tour** built from the loaded data.
 - **Orbit and chase cameras**, flight instruments, an altitude chart, and Mach, temperature and Sun height for the selected flight.

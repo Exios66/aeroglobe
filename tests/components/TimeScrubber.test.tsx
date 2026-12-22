@@ -195,6 +195,13 @@ describe('TimeScrubber days and hours', () => {
     expect(screen.queryByText('Recorded')).toBeNull();
   });
 
+  it('says that the bars of a simulated day count aircraft in flight only', () => {
+    useUiStore.setState({ dayHours: hourCounts({ 0: 10, 18: 371 }), loadedHour: 18 });
+    useCatalogStore.setState({ dayDate: '2026-11-08' });
+    dock({ source: 'simulated' });
+    expect(screen.getByRole('button', { name: '18:00 UTC, 371 aircraft flying' })).toHaveAttribute('title', '18:00 UTC, 371 aircraft flying');
+  });
+
   it('claims no recording for a source it does not know', () => {
     dock({ source: 'static' });
     expect(slider()).toHaveAttribute('aria-valuetext', '18:58 UTC, source not stated');

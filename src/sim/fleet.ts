@@ -11,7 +11,7 @@ export const PROJECTED = 2;
 export interface EvaluateOptions {
   /** Carry aircraft past their last observation by dead reckoning. */
   project: boolean;
-  /** Longest projection, in seconds. */
+  /** How far past the end of the recording aircraft are shown, in seconds. */
   horizonS: number;
   /** Seconds of flight covered by the trail behind each aircraft; 0 for none. */
   tailS: number;
@@ -46,6 +46,8 @@ export interface FlightSample {
   onGround: boolean;
   headingDeg: number;
   speedMs: number;
+  /** False in the air when no speed was reported and the positions give none that flies. */
+  speedKnown: boolean;
   verticalMs: number;
   bankDeg: number;
   /** Seconds since the last observation; 0 for recorded positions. */
@@ -94,17 +96,17 @@ interface Cursor {
 }
 
 /** Reused by `within`, which runs up to twice per aircraft per frame. */
-const scratch: Record<'p' | 'v' | 'a', Vec3> = { p: [0, 0, 0], v: [0, 0, 0], a: [0, 0, 0] };
+const scratch: Record<'p' | 'v', Vec3> = { p: [0, 0, 0], v: [0, 0, 0] };
 
 /**
  * Motion model for every loaded aircraft.
  *
  * Between observations each aircraft follows a cubic Hermite curve through its recorded points.
  * Speed and heading run between the reported values instead of following the curve, whose slope
- * carries the rounding of every timestamp. Bank comes from the curve's lateral acceleration, and
- * from the reported turn at the first and last observation. After that, aircraft that were still
- * airborne are dead-reckoned along a great circle: their turn rate and climb rate decay, climbs
- * stop at a service ceiling, and descents end near the ground.
+ * carries the rounding of every timestamp. Bank runs between values worked out at each observation:
+ * from the curve's lateral acceleration, and from the reported turn at the first and last. After
+ * that, aircraft that were still airborne are dead-reckoned along a great circle: their turn rate
+ * and climb rate decay, climbs stop at a service ceiling, and descents end near the ground.
  */
 export class Fleet {
   readonly flights: Flight[];
@@ -122,12 +124,14 @@ export class Fleet {
   private readonly speed: Float32Array;
   /** Heading at each observation, likewise. It counts on past 360, so that neighbours interpolate the short way. */
   private readonly heading: Float32Array;
+  /** Bank at each observation. The curve's acceleration jumps there, so this is its mean from either side. */
+  private readonly bank: Float32Array;
   private readonly lastTurnRate: Float32Array;
-  private readonly firstBank: Float32Array;
-  private readonly lastBank: Float32Array;
   private readonly lastVertical: Float32Array;
   /** NO_PROJECTION, FLY_ON or STAY_PARKED. */
   private readonly projection: Uint8Array;
+  /** 1 for aircraft whose speed is missing, as `speedKnown` describes. */
+  private readonly speedless: Uint8Array;
   /** Where each projection stops turning, and its direction of travel there. */
   private readonly settledNormal: Float64Array;
   private readonly settledDirection: Float64Array;
@@ -159,11 +163,11 @@ export class Fleet {
     this.tangent = new Float64Array(total * 3);
     this.speed = new Float32Array(total);
     this.heading = new Float32Array(total);
+    this.bank = new Float32Array(total);
     this.lastTurnRate = new Float32Array(this.count);
-    this.firstBank = new Float32Array(this.count);
-    this.lastBank = new Float32Array(this.count);
     this.lastVertical = new Float32Array(this.count);
     this.projection = new Uint8Array(this.count);
+    this.speedless = new Uint8Array(this.count);
     this.settledNormal = new Float64Array(this.count * 3);
     this.settledDirection = new Float64Array(this.count * 3);
     this.hint = new Uint32Array(this.count);
@@ -262,6 +266,7 @@ export class Fleet {
       onGround: cursor.onGround,
       headingDeg: cursor.heading,
       speedMs: cursor.speed,
+      speedKnown: cursor.onGround || this.speedless[slot] === 0,
       verticalMs: cursor.vertical,
       bankDeg: cursor.bank,
       projectedS: cursor.projectedS,
@@ -329,11 +334,13 @@ export class Fleet {
         heading[i] = headingOf([normal[at], normal[at + 1], normal[at + 2]], direction);
       } else heading[i] = i > first ? before : flight.trueTrack ?? 0;
       heading[i] = before + headingDelta(before, heading[i]);
+      if (i > first && i < end - 1) this.bank[i] = this.curveBank(i);
     }
+    if (Number.isNaN(knownSpeed) && speed.subarray(first, end).every((value) => value < MIN_FLYING_MS)) this.speedless[slot] = 1;
 
-    if (altitude[first] > 0 && speed[first] > MIN_FLYING_MS) this.firstBank[slot] = bankOf(speed[first], firstTurnRate);
+    if (altitude[first] > 0 && speed[first] > MIN_FLYING_MS) this.bank[first] = bankOf(speed[first], firstTurnRate);
     if (flight.onGround || speed[last] <= MIN_FLYING_MS) this.lastTurnRate[slot] = 0;
-    this.lastBank[slot] = bankOf(speed[last], this.lastTurnRate[slot]);
+    this.bank[last] = bankOf(speed[last], this.lastTurnRate[slot]);
     if (fleetEnd - time[last] > SILENCE_LIMIT_S) return;
     if (flight.onGround) this.projection[slot] = STAY_PARKED;
     if (flight.onGround || speed[last] <= MIN_FLYING_MS) return;
@@ -358,6 +365,29 @@ export class Fleet {
     return Math.abs(rate) >= 0.08 ? Math.max(-3, Math.min(3, rate)) : 0;
   }
 
+  /** Bank at an inner observation, from the mean acceleration of the curve on either side of it. */
+  private curveBank(i: number): number {
+    const { time, normal, tangent } = this;
+    const before = time[i] - time[i - 1];
+    const after = time[i + 1] - time[i];
+    if (before > MAX_CURVED_GAP_S || after > MAX_CURVED_GAP_S) return 0;
+    const at = i * 3;
+    const [x, y, z] = [normal[at], normal[at + 1], normal[at + 2]];
+    const v: Vec3 = [tangent[at], tangent[at + 1], tangent[at + 2]];
+    const speedMs = Math.hypot(...v) * EARTH_RADIUS_M;
+    if (speedMs <= MIN_FLYING_MS) return 0;
+    const a = v.map((slope, axis) => {
+      const k = at + axis;
+      const slowing = (6 * (normal[k - 3] - normal[k]) / before + 2 * tangent[k - 3] + 4 * slope) / before;
+      const gathering = (6 * (normal[k + 3] - normal[k]) / after - 4 * slope - 2 * tangent[k + 3]) / after;
+      return (slowing + gathering) / 2;
+    });
+    // Coordinated turn: tan(bank) = lateral acceleration / g. n x v points left of travel.
+    const left = ((y * v[2] - z * v[1]) * a[0] + (z * v[0] - x * v[2]) * a[1] + (x * v[1] - y * v[0]) * a[2])
+      * (EARTH_RADIUS_M / speedMs);
+    return clampBank(Math.atan((-left * EARTH_RADIUS_M) / G) / DEG);
+  }
+
   private locate(slot: number, time: number, options: Pick<EvaluateOptions, 'project' | 'horizonS'>): void {
     const { cursor } = this;
     const first = this.start[slot];
@@ -371,7 +401,7 @@ export class Fleet {
       return;
     }
     if (time > this.time[last]) {
-      this.beyond(slot, last, time - this.time[last], options);
+      this.beyond(slot, last, time, options);
       return;
     }
     cursor.source = RECORDED;
@@ -411,7 +441,7 @@ export class Fleet {
     cursor.heading = normalizeDegrees(this.heading[index]);
     cursor.speed = this.speed[index];
     cursor.vertical = this.lastVertical[slot];
-    cursor.bank = this.lastBank[slot];
+    cursor.bank = this.bank[index];
   }
 
   /** Cubic Hermite interpolation inside segment `i`, on the sphere. */
@@ -422,7 +452,7 @@ export class Fleet {
     const curved = dt <= MAX_CURVED_GAP_S;
     const u2 = u * u;
     const u3 = u2 * u;
-    const { p, v, a } = scratch;
+    const { p } = scratch;
     if (curved) {
       for (let axis = 0; axis < 3; axis++) {
         const p0 = normal[i * 3 + axis];
@@ -430,8 +460,6 @@ export class Fleet {
         const m0 = tangent[i * 3 + axis] * dt;
         const m1 = tangent[i * 3 + 3 + axis] * dt;
         p[axis] = (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * p1 + (u3 - u2) * m1;
-        v[axis] = ((6 * u2 - 6 * u) * (p0 - p1) + (3 * u2 - 4 * u + 1) * m0 + (3 * u2 - 2 * u) * m1) / (dt || 1);
-        a[axis] = ((12 * u - 6) * (p0 - p1) + (6 * u - 4) * m0 + (6 * u - 2) * m1) / (dt * dt || 1);
       }
     } else {
       const dot = Math.min(1, normal[i * 3] * normal[i * 3 + 3] + normal[i * 3 + 1] * normal[i * 3 + 4] + normal[i * 3 + 2] * normal[i * 3 + 5]);
@@ -450,26 +478,17 @@ export class Fleet {
     // Between two sightings on the ground this far apart, an aircraft was parked and not taxiing throughout.
     const parked = !curved && u > 0 && u < 1 && altitude[i] <= 0 && altitude[i + 1] <= 0;
     cursor.speed = parked ? 0 : this.speed[i] + (this.speed[i + 1] - this.speed[i]) * u;
-
-    const curveMs = curved ? Math.hypot(v[0], v[1], v[2]) * EARTH_RADIUS_M : 0;
-    if (curveMs > MIN_FLYING_MS) {
-      // Coordinated turn: tan(bank) = lateral acceleration / g. n x v points left of travel.
-      const [x, y, z] = cursor.n;
-      const left = ((y * v[2] - z * v[1]) * a[0] + (z * v[0] - x * v[2]) * a[1] + (x * v[1] - y * v[0]) * a[2])
-        * (EARTH_RADIUS_M / curveMs);
-      cursor.bank = clampBank(Math.atan((-left * EARTH_RADIUS_M) / G) / DEG);
-    }
-    if (i === this.start[slot]) cursor.bank += (this.firstBank[slot] - cursor.bank) * (1 - u);
-    if (i + 2 === this.start[slot + 1]) cursor.bank += (this.lastBank[slot] - cursor.bank) * u;
+    cursor.bank = this.bank[i] + (this.bank[i + 1] - this.bank[i]) * u;
   }
 
-  /** Dead reckoning, `dt` seconds past the last observation. */
-  private beyond(slot: number, last: number, dt: number, options: Pick<EvaluateOptions, 'project' | 'horizonS'>): void {
+  /** Dead reckoning past the last observation. */
+  private beyond(slot: number, last: number, time: number, options: Pick<EvaluateOptions, 'project' | 'horizonS'>): void {
     const { cursor } = this;
+    const dt = time - this.time[last];
     const mode = this.projection[slot];
     // A parked aircraft goes nowhere, so its last observation serves as long as anyone's.
     const waiting = mode === STAY_PARKED && dt <= SILENCE_LIMIT_S;
-    if (!options.project || mode === NO_PROJECTION || waiting || dt > options.horizonS) {
+    if (!options.project || mode === NO_PROJECTION || waiting || time - this.bounds![1] > options.horizonS) {
       this.hold(slot, last);
       cursor.source = dt <= SILENCE_LIMIT_S ? RECORDED : HIDDEN;
       return;

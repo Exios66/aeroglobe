@@ -179,6 +179,12 @@ flat out vec3 v_shape;
 flat out vec3 v_backing;
 flat out float v_day;
 
+// Where a short way from the aircraft leads on screen, in pixels.
+vec2 onScreen(vec3 way, vec4 center) {
+  vec4 end = czm_projection * vec4(toEye(i_place.xyz + way), 1.0);
+  return (end.xy / end.w - center.xy / center.w) * 0.5 * u_canvas;
+}
+
 void main() {
   float share = 1.0 - i_size.z;
   vec3 up = surfaceUp();
@@ -188,10 +194,9 @@ void main() {
     gl_Position = NOWHERE;
     return;
   }
-  vec3 nose = bodyAxes(up)[1];
+  mat3 axes = bodyAxes(up);
   vec4 center = czm_projection * vec4(toEye(i_place.xyz), 1.0);
-  vec4 ahead = czm_projection * vec4(toEye(i_place.xyz + nose * i_size.x), 1.0);
-  vec2 run = (ahead.xy / ahead.w - center.xy / center.w) * 0.5 * u_canvas;
+  vec2 run = onScreen(axes[1] * i_size.x, center);
   float seen = length(run) / i_size.y;
   vec2 along = seen > 0.001 ? normalize(run) : vec2(0.0, 1.0);
   vec2 across = vec2(-along.y, along.x);
@@ -202,7 +207,8 @@ void main() {
   float halo = mix(0.45, i_size.y * 0.5, room);
   // By day small aircraft, airframes included, sit on a pale patch that lifts them off dark ground.
   // Large ones are clear without it.
-  vec2 patch_size = vec2(i_size.y * 0.55 * max(min(seen, 1.0), 0.4), i_size.y * 0.45) + 1.2;
+  float span = backing > 0.0 ? abs(dot(onScreen(axes[0] * i_size.x, center), across)) / i_size.y : 1.0;
+  vec2 patch_size = i_size.y * vec2(0.55, 0.45) * clamp(vec2(seen, span), 0.4, 1.0) + 1.2;
   v_backing = vec3(patch_size, backing * mix(0.14, 0.34, room) * mix(0.3, 1.0, i_size.z) * i_motion.w);
   float reach = radius + halo * 2.0 * (1.0 - v_day) + 1.0;
   v_at = a_vertex.xy * max(vec2(half_length + reach, reach), patch_size * 1.7 * step(0.001, backing));

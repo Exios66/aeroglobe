@@ -61,6 +61,13 @@ describe('projectedPath', () => {
     expect(path[path.length - 1].time).toBe(T0 + 120 + 3600);
   });
 
+  it('reaches as far as an aircraft that fell silent before the recording ended is shown', () => {
+    const subject = flight(eastbound(3, 60));
+    const other = { ...flight(eastbound(4, 60, 20)), icao24: 'def456' };
+    const path = projectedPath(new Fleet([subject, other]), subject);
+    expect(path[path.length - 1].time).toBe(T0 + 180 + 3600);
+  });
+
   it('ends early for a descending aircraft', () => {
     const track = eastbound(3, 60).map((point, i) => ({ ...point, altitude: 3000 - i * 480 }));
     const subject = flight(track);

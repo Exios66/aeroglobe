@@ -79,6 +79,10 @@
   padding: 1.125rem 1.5rem 2.5rem;
   background: linear-gradient(rgb(var(--space) / 0.84), rgb(var(--space) / 0.55) 60%, transparent);
 }
+/* A halo does little for dark text on dark ground, so by day the shading is paler and holds to the last line. */
+:root[data-theme='day'] .top-bar {
+  background: linear-gradient(rgb(var(--panel) / 0.89) calc(100% - var(--fade, 2.5rem)), transparent);
+}
 
 .top-bar-grid {
   display: grid;
@@ -223,7 +227,8 @@
 /* Low at any width: search fits beside the title, and the tour's caption beside both. */
 @media (max-height: 500px) {
   .top-bar {
-    padding-bottom: 1.5rem;
+    --fade: 1.5rem;
+    padding-bottom: var(--fade);
   }
 
   .shell[data-tour] {

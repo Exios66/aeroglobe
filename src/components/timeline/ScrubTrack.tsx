@@ -104,7 +104,8 @@ export function ScrubTrack({
       {isDay && (
         <div role="group" aria-label="Traffic by hour">
           {hours.map((aircraft, hour) => {
-            const label = `${String(hour).padStart(2, '0')}:00 UTC, ${aircraft.toLocaleString('en-GB')} aircraft`;
+            // A simulated hour also holds parked aircraft, which its count leaves out.
+            const label = `${String(hour).padStart(2, '0')}:00 UTC, ${aircraft.toLocaleString('en-GB')} aircraft${observedAs === 'simulated' ? ' flying' : ''}`;
             const left = x(scale.day! + hour * HOUR_MS);
             return (
               <button

@@ -7,7 +7,7 @@ import { EARTH_RADIUS_M, toNormal, type Vec3 } from '../sim/geodesy';
 import type { Theme } from '../hooks/useTheme';
 import { pointAt } from './cameraPath';
 import { placeBox } from './fleet/declutter';
-import { behindHorizon, createView, depthOf, pastHorizonPlane, updateView, windowX, windowY } from './fleet/projection';
+import { behindHorizon, createView, depthOf, updateView, windowX, windowY } from './fleet/projection';
 import { claimedAirports, GLOBE_INK, textImage, whenFontReady } from './globeLines';
 import { textBoardOf } from './textBoard';
 
@@ -187,18 +187,6 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
     });
   };
 
-  /** Whether the Earth's edge would slice through a code here. The place is given relative to the camera. */
-  const cutByHorizon = (dx: number, dy: number, dz: number, depth: number, widthPx: number): boolean => {
-    const metresPerPixel = depth / view.pixelsPerMetre;
-    const down = (LINE_PX / 2) * metresPerPixel;
-    const across = widthPx * metresPerPixel;
-    const { upWC: up, rightWC: right } = camera;
-    const x = dx - up.x * down;
-    const y = dy - up.y * down;
-    const z = dz - up.z * down;
-    return pastHorizonPlane(view, x, y, z) || pastHorizonPlane(view, x + right.x * across, y + right.y * across, z + right.z * across);
-  };
-
   /** Names the most prominent airports on screen that have room for their codes among the aircraft's names. */
   const chooseLabels = () => {
     boxes.count = board.taken;
@@ -216,7 +204,6 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
       const y = windowY(view, dx, dy, dz, depth);
       if (x < 0 || y < 0 || x > view.width || y > view.height) continue;
       const width = code.length * CHARACTER_PX;
-      if (cutByHorizon(dx, dy, dz, depth, width)) continue;
       if (!placeBox(boxes, x - 8, y - LINE_PX / 2, 18 + width, LINE_PX)) continue;
       let label = pool[used];
       if (!label) {
@@ -225,6 +212,8 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
           scale: 0.5,
           horizontalOrigin: HorizontalOrigin.LEFT,
           pixelOffset: new Cartesian2(5, 0),
+          // Drawn whole on the horizon, where the ground would cut it. Those beyond it are not chosen.
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
         });
         pool.push(label);
       }

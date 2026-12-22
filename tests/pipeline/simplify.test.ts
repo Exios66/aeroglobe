@@ -81,6 +81,12 @@ describe('markHours', () => {
     expect(markHours([pt(3598, 0, 0, 300), pt(3602, 0, 0, null, true)])[1]).toMatchObject({ ground: false, altFt: 300 });
   });
 
+  it('has an aircraft stand still between two taxi runs hours apart, but not within one', () => {
+    const taxi = (t: number, gsKt: number) => ({ ...pt(t, 50, 10, null, true), gsKt });
+    expect(markHours([taxi(3500, 18), taxi(18_100, 9)]).map((p) => p.gsKt)).toEqual([18, 0, 0, 0, 0, 0, 9]);
+    expect(markHours([taxi(3590, 18), taxi(3610, 10)])[1].gsKt).toBe(14);
+  });
+
   it('survives simplification', () => {
     const straight = Array.from({ length: 500 }, (_, i) => pt(i * 30 + 7, 40, -100 + i * 0.01));
     expect(simplifyTrack(markHours(straight), DEFAULT_SIMPLIFY, onTheHour).map((p) => p.t)).toEqual([7, 3600, 7200, 10800, 14400, 14977]);

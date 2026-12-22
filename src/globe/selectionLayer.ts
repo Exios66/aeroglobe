@@ -1,7 +1,7 @@
 import {
   BillboardCollection, Cartesian2, Cartesian3, Color, NearFarScalar, PointPrimitiveCollection, VerticalOrigin, type Viewer,
 } from 'cesium';
-import { HIDDEN, PROJECTED, type Fleet } from '../sim/fleet';
+import { HIDDEN, PROJECTED, SILENCE_LIMIT_S, type Fleet } from '../sim/fleet';
 import { toNormal } from '../sim/geodesy';
 import { PROJECTION_HORIZON_S } from '../sim/timeWindow';
 import { fleetRgb, type AltitudePalette } from '../theme/altitude';
@@ -70,7 +70,8 @@ export function projectedPath(fleet: Fleet, flight: Flight): PathPoint[] {
   const from = Number.isFinite(last) ? last : flight.lastContact;
   if (!Number.isFinite(from)) return [];
   const times: number[] = [];
-  for (let after = 0; after <= PROJECTION_HORIZON_S; after += PROJECTED_STEP_S) times.push(from + after);
+  // The hour runs from the end of the recording, which this aircraft may have fallen silent before.
+  for (let after = 0; after <= PROJECTION_HORIZON_S + SILENCE_LIMIT_S; after += PROJECTED_STEP_S) times.push(from + after);
   const path = samplesAt(fleet, flight, times, true);
   // Parked aircraft are carried forward in place: there is no path to draw.
   const [first] = path;

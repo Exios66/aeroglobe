@@ -82,13 +82,15 @@ describe('createAirportLayer', () => {
     const layer = createAirportLayer(viewer);
     layer.setAirports(new Map(airports.map((row) => [row[0], row])));
     const [labels] = collections;
+    const shown = () => Array.from({ length: labels.length }, (_, i) => labels.get(i)).filter(({ show }) => show);
     return {
+      shown,
       board: textBoardOf(viewer),
       /** The codes shown after the next frame in which a choice is due. */
       draw: () => {
         now += 300;
         scene.preRender.raiseEvent();
-        return Array.from({ length: labels.length }, (_, i) => labels.get(i)).filter(({ show }) => show).map(({ image }) => image);
+        return shown().map(({ image }) => image);
       },
     };
   }
@@ -106,9 +108,12 @@ describe('createAirportLayer', () => {
     expect(draw()).toEqual(['night QQA', 'night QQB']);
   });
 
-  it('drops a code before the horizon cuts through it', () => {
+  it('draws codes whole up to the horizon, and none beyond it', () => {
     // From 10 km up the horizon is 3.2 degrees away.
-    const { draw } = stage([airport('AAAA', 'QQA', 0, 1), airport('BBBB', 'QQB', 0.4, 3.15)], 10_000, -5);
-    expect(draw()).toEqual(['night QQA']);
+    const { draw, shown } = stage(
+      [airport('AAAA', 'QQA', 0, 1), airport('BBBB', 'QQB', 0.4, 3.15), airport('CCCC', 'QQC', -0.4, 3.4)], 10_000, -5,
+    );
+    expect(draw()).toEqual(['night QQA', 'night QQB']);
+    expect(shown().map((label) => label.disableDepthTestDistance)).toEqual([Infinity, Infinity]);
   });
 });

@@ -142,6 +142,29 @@ describe('Fleet, between observations', () => {
     expect(turn(-1).bankDeg).toBeLessThan(-9);
   });
 
+  it('rolls into and out of turns without a jump at any observation, and flies long gaps level', () => {
+    const track: FlightTrackPoint[] = [];
+    let n = toNormal(0, 45);
+    let heading = 0;
+    let t = 0;
+    // Uneven spacing and rounded times, with turns both ways, as a thinned-out track has.
+    for (const [seconds, rate] of [[12, 0], [9, 1.5], [21, 1.2], [7, 0], [16, -1.4], [30, -0.6], [11, 0.9], [400, 0], [15, 0]]) {
+      const [longitude, latitude] = fromNormal(...n);
+      track.push({ longitude, latitude, altitude: 2_000, timestamp: Math.round(t) });
+      for (let step = 0; step < seconds; step++) {
+        n = advance(n, heading + rate / 2, 120.4).normal;
+        heading += rate;
+      }
+      t += seconds * 1.01;
+    }
+    const fleet = new Fleet([flight('t', track)]);
+    const bank = (time: number) => fleet.sample('t', time, OPTIONS)!.bankDeg;
+    for (const { timestamp } of track.slice(1, -1)) expect(Math.abs(bank(timestamp + 0.05) - bank(timestamp - 0.05))).toBeLessThan(0.5);
+    expect(Math.max(...track.map((point) => bank(point.timestamp)))).toBeGreaterThan(8);
+    expect(Math.min(...track.map((point) => bank(point.timestamp)))).toBeLessThan(-5);
+    expect(bank(track[7].timestamp + 200)).toBeCloseTo(0, 6);
+  });
+
   it('gives the reported speed and heading at an observation, however badly the positions are timed', () => {
     const track = cruise(10, 50, 350, 220, [0, 20, 40, 44]).map((point, i) => ({
       ...point, timestamp: [0, 18, 41, 43][i], speed: [210, 214, 219, 220][i], heading: [350, 355, 2, 4][i],
@@ -168,6 +191,17 @@ describe('Fleet, between observations', () => {
     }
     // Without a single believable report, the distance covered has to do.
     expect(fleet.sample('b', 30, OPTIONS)!.speedMs).toBeCloseTo(240, 0);
+  });
+
+  it('admits that it has no speed when the only report is impossible and the position is frozen', () => {
+    const frozen = cruise(10, 50, 70, 0, [0, 20, 40]).map((point) => ({ ...point, speed: 600 }));
+    const down = frozen.map((point) => ({ ...point, altitude: 0 }));
+    const reported = cruise(10, 50, 70, 0, [0, 20, 40]).map((point) => ({ ...point, speed: 12 }));
+    const fleet = new Fleet([
+      flight('frozen', frozen), flight('once', frozen.slice(0, 1)), flight('moving', cruise(10, 50, 70, 240, [0, 20, 40]).map((point) => ({ ...point, speed: 600 }))),
+      flight('hovering', reported), flight('down', down, { onGround: true }),
+    ]);
+    expect(['frozen', 'once', 'moving', 'hovering', 'down'].map((id) => fleet.sample(id, 0, OPTIONS)!.speedKnown)).toEqual([false, false, true, true, true]);
   });
 
   it('keeps an aircraft still while it is parked between two taxi runs', () => {
@@ -212,6 +246,20 @@ describe('Fleet, past the last observation', () => {
     expect(distanceM([parked.longitude, parked.latitude], [track[2].longitude, track[2].latitude])).toBeLessThan(1);
     expect(fleet.sample('lost', 600, OPTIONS)).toBeNull();
     expect([...fleet.evaluate(600, OPTIONS).source]).toEqual([PROJECTED, PROJECTED, HIDDEN]);
+  });
+
+  it('shows every carried aircraft until the same moment, each less certain with its own age', () => {
+    const early = cruise(0, 50, 90, 250, [0, 15, 30]);
+    const late = cruise(40, 50, 90, 250, [60, 75, 90]);
+    const fleet = new Fleet([
+      flight('early', early), flight('late', late), flight('parked', early.map((point) => ({ ...point, altitude: 0, speed: 0 })), { onGround: true }),
+    ]);
+    const end = timeWindow(fleet, true)!.end / 1000;
+    expect([...fleet.evaluate(end, OPTIONS).source]).toEqual([PROJECTED, PROJECTED, PROJECTED]);
+    expect([...fleet.evaluate(end + 1, OPTIONS).source]).toEqual([HIDDEN, HIDDEN, HIDDEN]);
+    const { certainty } = fleet.evaluate(1_000, OPTIONS);
+    expect(certainty[0]).toBeLessThan(certainty[1]);
+    expect(fleet.sample('early', end, OPTIONS)!.projectedS).toBe(3_660);
   });
 
   it('carries position, speed, heading and bank on without a jump', () => {

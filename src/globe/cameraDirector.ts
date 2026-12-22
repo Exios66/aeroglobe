@@ -56,7 +56,9 @@ const CHASE_RANGE_LIMITS_M: [number, number] = [70, 40_000];
 const CHASE_ELEVATION_DEG = 13;
 /** The aircraft sits this far below the line of sight, which leaves the sky ahead in view. */
 const CHASE_LOOK_ABOVE_DEG = 5;
-const ORBIT_RANGE_LIMITS_M: [number, number] = [220, 70_000];
+/** How far from an aircraft the flight to it may end, and how far the visitor may then zoom. */
+const ORBIT_ARRIVAL_M: [number, number] = [220, 70_000];
+const ORBIT_RANGE_LIMITS_M: [number, number] = [60, MAX_HEIGHT_M];
 
 /** How far the opening title pushes the globe aside, at most. In a large window there is room to spare beyond it. */
 const INTRO_PX = 440;
@@ -168,6 +170,14 @@ export function stageOf(width: number, height: number, inset: Insets): Stage {
 const compose = (frame: CameraFrame, stage: Stage, lift = 0): CameraFrame =>
   offCentre(frame, Math.atan(stage.right / stage.focal), Math.atan((stage.above + lift) / stage.focal));
 
+/** The same for a camera circling a place, turned about the line to it so that the horizon stays level. */
+function composeLevel(frame: CameraFrame, up: Cartesian3, right: number, above: number): CameraFrame {
+  const aside = offCentre(frame, right, above);
+  // Exact near the horizon, and fading out towards straight down, where no turn is right.
+  const climb = Cartesian3.dot(frame.direction, up);
+  return aboutAxis(aside, frame.direction, Math.tan(right) * climb * Math.sqrt(Math.max(0, 1 - climb * climb)), false);
+}
+
 /** Height above the globe at which the whole disc fits the uncovered area with room around it. */
 export function wholeGlobeHeight(stage: Stage): number {
   const side = Math.min(stage.width, stage.height);
@@ -239,11 +249,19 @@ export function behindFrame(at: { longitude: number; latitude: number; altitudeM
   });
 }
 
-/** Turns a camera about an axis through the Earth's centre, with or without carrying its position. */
+/** Turns a camera about an axis through the origin, with or without carrying its position. */
 function aboutAxis(frame: CameraFrame, axis: Cartesian3, radians: number, carry: boolean): CameraFrame {
   const rotation = Matrix3.fromQuaternion(Quaternion.fromAxisAngle(axis, radians));
   const turned = (vector: Cartesian3) => Matrix3.multiplyByVector(rotation, vector, new Cartesian3());
   return { position: carry ? turned(frame.position) : frame.position, direction: turned(frame.direction), up: turned(frame.up) };
+}
+
+/** How a followed aircraft is held: its distance, and how far from the centre of the view it sits, in radians. */
+interface Lens {
+  range: number;
+  wanted: number;
+  side: number;
+  rise: number;
 }
 
 interface Target {
@@ -293,7 +311,9 @@ export function createCameraDirector(
   let target: Target | null = null;
   const chase = { heading: 0, bank: 0, range: CHASE_RANGE_M, wanted: CHASE_RANGE_M, yaw: 0, lift: 0, side: 0, rise: 0 };
   /** Where the flight to an orbited aircraft ends. The buttons may still change it on the way. */
-  const orbit = { heading: 0, wantedHeading: 0, range: 1, wanted: 1 };
+  const orbit = { heading: 0, wantedHeading: 0, pitch: 0, range: 1, wanted: 1, side: 0, rise: 0 };
+  /** Where the orbiting camera was left, relative to the aircraft; a drag moves it from there. */
+  const held = new Cartesian3();
   const pointers = new Map<number, { x: number; y: number }>();
 
   let autoRotate = false;
@@ -344,6 +364,7 @@ export function createCameraDirector(
     if (!Matrix4.equals(camera.transform, Matrix4.IDENTITY)) camera.lookAtTransform(Matrix4.IDENTITY);
     camera.constrainedAxis = undefined as unknown as Cartesian3;
     controller.enableInputs = true;
+    controller.enableZoom = true;
     controller.minimumZoomDistance = MIN_HEIGHT_M;
     locked = false;
     pointers.clear();
@@ -429,20 +450,34 @@ export function createCameraDirector(
     return poseOf({ ...raised, up }, chase.range);
   };
 
-  const orbitPose = (at: Target, heading: number, pitch: number, range: number): CameraPose => {
+  const orbitPose = (at: Target): CameraPose => {
     const { normal, height } = normalOf(at.position);
-    return { focus: normal, focusHeight: height, range, heading, pitch, lean: 0 };
+    const { heading, pitch, range, side, rise } = orbit;
+    const watching = frameOf({ focus: normal, focusHeight: height, range, heading, pitch, lean: 0 });
+    return poseOf(composeLevel(watching, new Cartesian3(...normal), side, rise), range);
+  };
+
+  /** Puts the orbiting camera at `local`, in the horizon frame of the aircraft, which keeps its place on screen. */
+  const orbitFrom = (at: Target, local: Cartesian3) => {
+    camera.lookAtTransform(Transforms.eastNorthUpToFixedFrame(at.position), local);
+    const centred = { position: camera.position, direction: camera.direction, up: camera.up };
+    const { direction, up } = composeLevel(centred, Cartesian3.UNIT_Z, orbit.side, orbit.rise);
+    Cartesian3.clone(direction, camera.direction);
+    Cartesian3.clone(up, camera.up);
+    Cartesian3.cross(direction, up, camera.right);
+    Cartesian3.clone(camera.position, held);
+    scene.requestRender();
   };
 
   const lockOrbit = () => {
     if (!target) return;
-    const { position } = currentFrame();
-    const transform = Transforms.eastNorthUpToFixedFrame(target.position);
-    const local = Matrix4.multiplyByPoint(Matrix4.inverseTransformation(transform, new Matrix4()), position, new Cartesian3());
-    camera.lookAtTransform(transform, local);
+    const inverse = Matrix4.inverseTransformation(Transforms.eastNorthUpToFixedFrame(target.position), new Matrix4());
+    orbitFrom(target, Matrix4.multiplyByPoint(inverse, camera.positionWC, new Cartesian3()));
     // The local vertical, so dragging circles the aircraft without rolling the horizon.
     camera.constrainedAxis = Cartesian3.clone(Cartesian3.UNIT_Z);
-    controller.minimumZoomDistance = 60;
+    // Cesium would zoom along the line of sight, which passes the aircraft by.
+    controller.enableZoom = false;
+    controller.minimumZoomDistance = ORBIT_RANGE_LIMITS_M[0];
     controller.enableInputs = true;
     entering = false;
     locked = true;
@@ -466,12 +501,13 @@ export function createCameraDirector(
     } else {
       const view = describe(currentFrame(), shell);
       const near = Cartesian3.distance(camera.positionWC, now.position);
-      const close = near < ORBIT_RANGE_LIMITS_M[1];
-      orbit.range = orbit.wanted = clamp(near, ...ORBIT_RANGE_LIMITS_M);
+      const close = near < ORBIT_ARRIVAL_M[1];
+      orbit.range = orbit.wanted = clamp(near, ...ORBIT_ARRIVAL_M);
       // From afar, stand off to one side: from straight behind, the path hides behind the aircraft.
       orbit.heading = orbit.wantedHeading = close ? view.heading : now.heading + 48;
-      const pitch = close ? clamp(view.pitch, -70, -8) : -17;
-      travel(() => orbitPose(latest(), orbit.heading, pitch, orbit.range), {
+      orbit.pitch = close ? clamp(view.pitch, -70, -8) : -17;
+      Object.assign(orbit, uncovered());
+      travel(() => orbitPose(latest()), {
         shell,
         settled: () => Math.abs(orbit.wanted / orbit.range - 1) < 0.005 && Math.abs(headingDelta(orbit.heading, orbit.wantedHeading)) < 0.1,
         done: lockOrbit,
@@ -491,14 +527,29 @@ export function createCameraDirector(
     };
   };
 
-  const holdOrbit = (at: Target) => {
-    const local = Cartesian3.clone(camera.position);
-    camera.lookAtTransform(Transforms.eastNorthUpToFixedFrame(at.position), local);
-    scene.requestRender();
+  const lens = (): Lens => (mode === 'chase' ? chase : orbit);
+  /** Whether an aircraft has yet to reach its wanted distance or the middle of the uncovered area. */
+  const adrift = ({ range, wanted, side, rise }: Lens): boolean => {
+    const middle = uncovered();
+    return Math.abs(wanted / range - 1) > 0.001 || Math.abs(middle.side - side) + Math.abs(middle.rise - rise) > 0.0005;
+  };
+  /** Returns true once there. */
+  const easeLens = (aim: Lens, dt: number): boolean => {
+    if (!adrift(aim)) return true;
+    const { side, rise } = uncovered();
+    const elapsed = reduced ? Infinity : dt;
+    aim.range *= Math.exp(Math.log(aim.wanted / aim.range) * damping(elapsed, 0.18));
+    aim.side += (side - aim.side) * damping(elapsed, 0.4);
+    aim.rise += (rise - aim.rise) * damping(elapsed, 0.4);
+    return false;
   };
 
-  const easeRange = (lens: { range: number; wanted: number }, dt: number) => {
-    lens.range *= Math.exp(Math.log(lens.wanted / lens.range) * damping(dt, 0.18));
+  const holdOrbit = (at: Target, moved: boolean, dt: number) => {
+    const inPlace = easeLens(orbit, dt);
+    // Cesium takes the camera out of this frame and back again, which leaves a trace of rounding.
+    if (!moved && inPlace && Cartesian3.equalsEpsilon(camera.position, held, 1e-9)) return;
+    const reach = orbit.range / Cartesian3.magnitude(camera.position);
+    orbitFrom(at, Cartesian3.multiplyByScalar(camera.position, reach, new Cartesian3()));
   };
 
   /** Returns true once the smoothing has run its course. */
@@ -506,18 +557,13 @@ export function createCameraDirector(
     const turnLeft = headingDelta(chase.heading, at.heading);
     chase.heading += turnLeft * damping(dt, 0.7);
     chase.bank += (at.bank - chase.bank) * damping(dt, 0.9);
-    easeRange(chase, dt);
-    const { side, rise } = uncovered();
-    const shift = Math.abs(side - chase.side) + Math.abs(rise - chase.rise);
-    chase.side += (side - chase.side) * damping(dt, 0.4);
-    chase.rise += (rise - chase.rise) * damping(dt, 0.4);
+    const inPlace = easeLens(chase, dt);
     if (pointers.size === 0) {
       chase.yaw *= 1 - damping(dt, 1.1);
       chase.lift *= 1 - damping(dt, 1.1);
     }
-    const moving = Math.abs(turnLeft) > 0.02 || Math.abs(at.bank - chase.bank) > 0.05
-      || Math.abs(chase.wanted / chase.range - 1) > 0.001 || Math.abs(chase.yaw) + Math.abs(chase.lift) > 0.02
-      || shift > 0.0005;
+    const moving = !inPlace || Math.abs(turnLeft) > 0.02 || Math.abs(at.bank - chase.bank) > 0.05
+      || Math.abs(chase.yaw) + Math.abs(chase.lift) > 0.02;
     applyFrame(frameOf(chasePose(at)));
     return !moving;
   };
@@ -541,10 +587,10 @@ export function createCameraDirector(
     } else if (entering) {
       chase.heading = latest.heading;
       orbit.heading += headingDelta(orbit.heading, orbit.wantedHeading) * damping(dt, 0.4);
-      easeRange(mode === 'chase' ? chase : orbit, dt);
+      easeLens(lens(), dt);
     } else if (mode === 'orbit') {
-      if (moved) holdOrbit(latest);
-    } else if (moved || !settled) {
+      holdOrbit(latest, moved, dt);
+    } else if (moved || !settled || adrift(chase)) {
       settled = holdChase(latest, dt);
       if (!settled) scene.requestRender();
     }
@@ -605,22 +651,26 @@ export function createCameraDirector(
     zoomingTo = null;
   };
 
-  const chasing = () => mode === 'chase' && (locked || entering);
+  const following = () => mode !== 'free' && (locked || entering);
   const disturb = () => {
     settled = false;
     scene.requestRender();
   };
+  const zoomBy = (factor: number) => {
+    const aim = lens();
+    aim.wanted = clamp(aim.wanted * factor, ...(mode === 'chase' ? CHASE_RANGE_LIMITS_M : ORBIT_RANGE_LIMITS_M));
+    disturb();
+  };
   const { signal } = abort;
   canvas.addEventListener('pointerdown', (event) => {
     takeOver();
-    if (chasing()) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (following()) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   }, { signal });
   canvas.addEventListener('wheel', (event) => {
     takeOver();
-    if (!chasing()) return;
+    if (!following()) return;
     const pixels = event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? 400 : 1);
-    chase.wanted = clamp(chase.wanted * Math.exp(clamp(pixels, -400, 400) * 0.0014), ...CHASE_RANGE_LIMITS_M);
-    disturb();
+    zoomBy(Math.exp(clamp(pixels, -400, 400) * 0.0014));
   }, { signal, passive: true });
   canvas.addEventListener('pointermove', noteInput, { signal, passive: true });
   window.addEventListener('pointermove', (event) => {
@@ -630,7 +680,10 @@ export function createCameraDirector(
     if (others.length) {
       const was = Math.hypot(before.x - others[0].x, before.y - others[0].y);
       const is = Math.hypot(event.clientX - others[0].x, event.clientY - others[0].y);
-      if (was > 0 && is > 0) chase.wanted = clamp((chase.wanted * was) / is, ...CHASE_RANGE_LIMITS_M);
+      if (was > 0 && is > 0) zoomBy(was / is);
+    } else if (mode === 'orbit') {
+      // Cesium turns the camera about the aircraft. The right button zooms, as it does over the open globe.
+      if (event.buttons & 2) zoomBy(Math.exp((before.y - event.clientY) * 0.006));
     } else {
       chase.yaw = headingDelta(0, chase.yaw + (event.clientX - before.x) * 0.35);
       chase.lift = clamp(chase.lift + (event.clientY - before.y) * 0.25, -48, 75);
@@ -689,7 +742,8 @@ export function createCameraDirector(
     home: () => frameGlobe(),
     northUp() {
       if (entering && mode === 'orbit') {
-        orbit.wantedHeading = 0;
+        // The view looks past the aircraft, so its heading is not quite the bearing of the aircraft.
+        if (target) orbit.wantedHeading = orbit.heading - orbitPose(target).heading;
         return;
       }
       const frame = currentFrame();
@@ -697,10 +751,8 @@ export function createCameraDirector(
       const degrees = headingDelta(heading, 0);
       if (Math.abs(degrees) < 0.05 || (mode === 'chase' && !suspended)) return;
       if (mode === 'orbit' && locked) {
-        // Circle to the south side, so the aircraft stays centred.
-        const local = Matrix3.multiplyByVector(Matrix3.fromRotationZ(-degrees * DEG), camera.position, new Cartesian3());
-        camera.lookAtTransform(Matrix4.clone(camera.transform), local);
-        scene.requestRender();
+        // Circle to the south side, so the aircraft stays in its place on screen.
+        if (target) orbitFrom(target, Matrix3.multiplyByVector(Matrix3.fromRotationZ(-degrees * DEG), camera.position, new Cartesian3()));
         return;
       }
       release();
@@ -714,23 +766,8 @@ export function createCameraDirector(
     },
     zoom(factor) {
       if (!(factor > 0)) return;
-      if (entering && mode === 'orbit') {
-        orbit.wanted = clamp(orbit.wanted * factor, ...ORBIT_RANGE_LIMITS_M);
-        return;
-      }
-      if (chasing()) {
-        chase.wanted = clamp(chase.wanted * factor, ...CHASE_RANGE_LIMITS_M);
-        disturb();
-        return;
-      }
-      if (mode === 'orbit' && locked) {
-        const range = Cartesian3.magnitude(camera.position);
-        const next = clamp(range * factor, controller.minimumZoomDistance, MAX_HEIGHT_M);
-        camera.lookAtTransform(
-          Matrix4.clone(camera.transform),
-          Cartesian3.multiplyByScalar(camera.position, next / range, new Cartesian3()),
-        );
-        scene.requestRender();
+      if (following()) {
+        zoomBy(factor);
         return;
       }
       const frame = zoomingTo ? frameOf(zoomingTo) : currentFrame();

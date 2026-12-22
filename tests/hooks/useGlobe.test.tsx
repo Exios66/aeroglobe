@@ -142,6 +142,19 @@ describe('useGlobe scene', () => {
     act(() => useCatalogStore.getState().setIndex([], new Map(), new Map(), null));
   });
 
+  it('draws a projected path only where the clock may follow it', () => {
+    mount();
+    act(() => useFlightStore.getState().selectFlight('a'));
+    expect(parts.selection.show.mock.lastCall?.[2]).toMatchObject({ project: true });
+    const hour = new Date(START * 1000).getUTCHours();
+    act(() => useUiStore.setState({ loadedHour: hour, dayHours: Array.from({ length: 24 }, () => 5) }));
+    expect(parts.selection.show.mock.lastCall?.[2]).toMatchObject({ project: false });
+    act(() => useUiStore.setState({ dayHours: Array.from({ length: 24 }, (_, h) => (h === hour ? 5 : 0)) }));
+    expect(parts.selection.show.mock.lastCall?.[2]).toMatchObject({ project: true });
+    act(() => useSettingsStore.getState().setSettings({ projectMotion: false }));
+    expect(parts.selection.show.mock.lastCall?.[2]).toMatchObject({ project: false });
+  });
+
   it('selects the aircraft under a click and keeps the selection when empty sky is clicked', () => {
     mount();
     const click = [...parts.inputs.values()][0];

@@ -170,6 +170,30 @@ describe('loadLatestStates', () => {
     expect(states[0].track?.map((point) => point.timestamp - t)).toEqual([0, 600, 1200, 3000]);
   });
 
+  it('describes an aircraft that stood all hour by the leg that brought it, whatever was loaded before', async () => {
+    const fixtures = staticDataFixtures();
+    const { chunk, flights } = fixtures;
+    const t = chunk.t0;
+    const parked = (offset: number) => ({ t: t + offset, lat: 40, lon: -73, altFt: null, gsKt: 0, trk: 90 });
+    const [entry] = chunk.a;
+    // The pipeline names a parked aircraft by the leg it leaves on.
+    const standing = { ...entry, f: null, cs: 'NEXT', p: encodeSamples([parked(0), parked(3000)], t) };
+    (chunk as HourChunk).a = [standing, { ...standing, id: 'def456' }];
+    const [record] = flights.flights;
+    const leg = (icao24: string, id: string, cs: string, departed: number) => (
+      { ...record, icao24, id, cs, dep: { ...record.dep, t: t + departed } }
+    );
+    flights.flights = [
+      leg('abc123', 'a/2', 'NEXT', 5000), leg('abc123', 'a/1', 'LAST', -7000), leg('abc123', 'a/0', 'FIRST', -20_000),
+      leg('def456', 'd/2', 'LATER', 9000), leg('def456', 'd/1', 'NEXT', 5000),
+    ];
+    stubStaticDataFetch(fixtures);
+    const { states } = await loadLatestStates('/data/');
+    expect(states.map(({ callsign, detail }) => [callsign, detail?.flightNumber, detail?.recordId])).toEqual([
+      ['LAST', 'LAST', 'a/1'], ['NEXT', 'NEXT', 'd/1'],
+    ]);
+  });
+
   it('opens a simulated day on its busiest hour', () => {
     const { catalog } = staticDataFixtures();
     const hours = [3, 40, 7].map((aircraft, h) => ({ h, file: `${h}.json`, bytes: 1, aircraft }));

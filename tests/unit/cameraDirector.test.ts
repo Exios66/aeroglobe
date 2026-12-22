@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Cartesian3, JulianDate, Matrix4, type Viewer } from 'cesium';
+import { Cartesian3, JulianDate, Matrix3, Matrix4, type Viewer } from 'cesium';
 import { busiestCentre, createCameraDirector, routeFrame, stageOf, wholeGlobeHeight, type CameraDirector } from '../../src/globe/cameraDirector';
 import { distanceToShell, frameOf, frameOver, normalOf, pathBetween, placeOf, pointAt, poseOf, type CameraFrame } from '../../src/globe/cameraPath';
 import { HIDDEN, RECORDED, type FleetState } from '../../src/sim/fleet';
@@ -120,7 +120,8 @@ describe('createCameraDirector', () => {
   let now = 0;
   let director: CameraDirector;
   let canvas: HTMLCanvasElement;
-  const controller = { enableInputs: true, minimumZoomDistance: 0 };
+  const controller = { enableInputs: true, enableZoom: true, minimumZoomDistance: 0 };
+  const requestRender = vi.fn();
   const aircraft = { longitude: 10, latitude: 50, altitudeM: 10_000, headingDeg: 90 };
 
   /** Enough of a Cesium camera to hold a pose, in the world frame or around an aircraft. */
@@ -169,7 +170,7 @@ describe('createCameraDirector', () => {
     const viewer = {
       camera, canvas, isDestroyed: () => false,
       clock: { currentTime: JulianDate.fromDate(new Date(Date.UTC(2026, 10, 8, 19))) },
-      scene: { screenSpaceCameraController: controller, requestRender: vi.fn() },
+      scene: { screenSpaceCameraController: controller, requestRender },
     } as unknown as Viewer;
     director = createCameraDirector(viewer, () => aircraft);
   });
@@ -342,6 +343,109 @@ describe('createCameraDirector', () => {
     play(0.1, moved);
     expect(Cartesian3.distance(camera.position, offset)).toBeLessThan(1e-3);
     expect(facing(moved)).toBeCloseTo(1, 9);
+  });
+
+  describe('orbiting beside an open card', () => {
+    const state = fleetState([{ lon: 10, lat: 50 }]);
+    const stage = stageOf(390, 684, { ...NONE, top: 40, bottom: 300 });
+    /** How far the aircraft is from the middle of the free area, in pixels. */
+    const offMiddle = (now = state) => {
+      const [x, y] = onScreen(
+        { position: camera.positionWC, direction: camera.directionWC, up: camera.upWC },
+        new Cartesian3(...now.position.slice(0, 3)), stage.focal,
+      )!;
+      return Math.hypot(x - stage.right, y - stage.above);
+    };
+    const tilt = () => poseOf({ position: camera.positionWC, direction: camera.directionWC, up: camera.upWC }, distanceTo(state)).lean;
+    const openCard = (page = globePage({ width: 390, height: 684 }, 40, canvas)) => {
+      page.shell.dataset.card = 'true';
+      page.add('flight-card', { top: 384, width: 390, height: 300 });
+    };
+
+    it('puts the aircraft in the middle of the free area, without a jump on arrival', () => {
+      openCard();
+      director.setFollow('orbit', 0);
+      play(1, state);
+      let before = Cartesian3.clone(camera.directionWC);
+      let largest = 0;
+      for (let i = 0; i < 100; i++) {
+        play(0.05, state);
+        largest = Math.max(largest, Cartesian3.angleBetween(before, camera.directionWC));
+        before = Cartesian3.clone(camera.directionWC);
+      }
+      expect(offMiddle()).toBeLessThan(1);
+      expect(largest / DEG).toBeLessThan(5);
+      const moved = fleetState([{ lon: 11, lat: 50 }]);
+      play(0.1, moved);
+      expect(offMiddle(moved)).toBeLessThan(1);
+    });
+
+    it('makes room for a card opened while the clock is stopped, then rests', () => {
+      const page = globePage({ width: 390, height: 684 }, 40, canvas);
+      director.setFollow('orbit', 0);
+      play(5, state);
+      expect(offMiddle()).toBeGreaterThan(100);
+      openCard(page);
+      play(4);
+      expect(offMiddle()).toBeLessThan(1);
+      requestRender.mockClear();
+      camera.position.x += 1e-7;
+      play(2);
+      expect(requestRender).not.toHaveBeenCalled();
+    });
+
+    it('keeps the aircraft in its place, and the angle on it, through a zoom', () => {
+      openCard();
+      director.setFollow('orbit', 0);
+      play(5, state);
+      const bearing = Cartesian3.normalize(camera.position, new Cartesian3());
+      expect(controller.enableZoom).toBe(false);
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -400 }));
+      play(0.2);
+      expect(offMiddle()).toBeLessThan(1);
+      play(3);
+      director.zoom(0.5);
+      play(3);
+      expect(distanceTo(state) / (70_000 * Math.exp(-0.56) * 0.5)).toBeCloseTo(1, 2);
+      expect(offMiddle()).toBeLessThan(1);
+      expect(Cartesian3.angleBetween(bearing, camera.position)).toBeLessThan(1e-6);
+      director.setFollow('free', 0);
+      expect(controller.enableZoom).toBe(true);
+    });
+
+    it('turns about the aircraft with a drag, and keeps the horizon level', () => {
+      const page = globePage({ width: 844, height: 302 }, 40, canvas);
+      page.shell.dataset.card = 'true';
+      page.add('flight-card', { left: 460, width: 384, height: 302 });
+      director.setFollow('orbit', 0);
+      play(5, state);
+      const range = distanceTo(state);
+      expect(Math.abs(tilt())).toBeLessThan(1);
+      // What Cesium does to the camera between two frames.
+      const turn = Matrix3.fromRotationZ(0.7);
+      for (const part of ['position', 'direction', 'up'] as const) Matrix3.multiplyByVector(turn, camera[part], camera[part]);
+      const local = Cartesian3.clone(camera.position);
+      play(0.1);
+      expect(Cartesian3.distance(camera.position, local)).toBeLessThan(1e-3);
+      expect(distanceTo(state)).toBeCloseTo(range, 2);
+      expect(Math.abs(tilt())).toBeLessThan(1);
+      director.northUp();
+      play(0.1);
+      // North at the aircraft and at the camera, 70 km away, differ by most of a degree.
+      expect(Math.abs(headingDelta(director.currentView()!.heading!, 0))).toBeLessThan(1);
+    });
+  });
+
+  it('makes room for a panel opened behind a chased aircraft while the clock is stopped', () => {
+    const state = fleetState([{ lon: 10, lat: 50 }]);
+    const page = globePage({ width: 1368, height: 812 }, 64, canvas);
+    director.setFollow('chase', 0);
+    play(8, state);
+    const before = Cartesian3.clone(camera.directionWC);
+    page.shell.dataset.card = 'true';
+    page.add('flight-card', { left: 984, width: 384, height: 812 });
+    play(4);
+    expect(Cartesian3.angleBetween(before, camera.directionWC) / DEG).toBeGreaterThan(5);
   });
 
   it('moves from orbit to chase, and stops following an aircraft that disappears', () => {

@@ -42,7 +42,7 @@ describe('FlightCard', () => {
     cleanup();
     act(() => {
       useFlightStore.setState({ flights: new Map(), fleet: null, selectedFlightId: null });
-      useUiStore.setState({ playbackTime: null, playbackPlaying: false, pendingSeek: null, followMode: 'free', drawer: null });
+      useUiStore.setState({ playbackTime: null, playbackPlaying: false, timeWindow: null, pendingSeek: null, followMode: 'free', drawer: null });
       useSettingsStore.getState().resetSettings();
       useGlobeApi.setState({ api: null });
     });
@@ -152,6 +152,25 @@ describe('FlightCard', () => {
     render(<FlightCard />);
     expect(screen.getByRole('dialog')).toHaveTextContent('10,670m');
     expect(screen.getByRole('dialog').textContent).not.toMatch(/\d(kt|ft)/);
+  });
+
+  it('charts a projection to the end of the playable range, and none where the next hour has the data', () => {
+    show(delta, DEP + 300);
+    const start = DEP * 1000;
+    const recordedEnd = start + 600_000;
+    useUiStore.setState({ timeWindow: { start, recordedEnd, end: recordedEnd + 3_600_000 } });
+    render(<FlightCard />);
+    expect(screen.getByRole('img', { name: /^Altitude from 10:00 to 11:10 UTC.* Projected after 10:10\.$/ })).toBeInTheDocument();
+    act(() => useUiStore.setState({ timeWindow: { start, recordedEnd, end: recordedEnd } }));
+    expect(screen.getByRole('img', { name: /^Altitude from 10:00 to 10:10 UTC/ }).getAttribute('aria-label')).not.toContain('Projected');
+  });
+
+  it('does not call a missing speed zero', () => {
+    show({ ...delta, velocity: 600, track: track.map((point) => ({ ...point, longitude: -73.7, speed: 600 })) }, DEP + 300);
+    render(<FlightCard />);
+    const instruments = screen.getByRole('region', { name: 'Instruments' });
+    expect(instruments).toHaveTextContent('Ground speedNot reported');
+    expect(instruments).not.toHaveTextContent('0kt');
   });
 
   it('draws a cruise above 45,000 ft above that line, not on it', () => {
