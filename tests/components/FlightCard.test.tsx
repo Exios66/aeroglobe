@@ -64,6 +64,17 @@ describe('FlightCard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('gives the altitude of a flight still in the air, though it lands before the recording ends', () => {
+    const landing = track.map((point, i) => ({ ...point, altitude: i < 9 ? 6096 : 0 }));
+    show({ ...delta, baroAltitude: null, onGround: true, track: landing }, DEP + 300);
+    render(<FlightCard />);
+    const card = screen.getByRole('dialog');
+    expect(card).toHaveTextContent('20,000ft');
+    expect(card).toHaveTextContent('Altitude over time');
+    act(() => useUiStore.setState({ playbackTime: new Date((DEP + 590) * 1000) }));
+    expect(card).toHaveTextContent('AltitudeGround');
+  });
+
   it('says plainly what is unknown instead of showing placeholders', () => {
     show(delta, DEP + 300);
     render(<FlightCard />);

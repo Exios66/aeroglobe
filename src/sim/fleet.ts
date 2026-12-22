@@ -28,6 +28,8 @@ export interface FleetState {
   headingDeg: Float32Array;
   pitchDeg: Float32Array;
   bankDeg: Float32Array;
+  /** 1 while the aircraft is on the ground. */
+  onGround: Uint8Array;
   /** 1 for observed positions, falling as a projection ages and its uncertainty grows. */
   certainty: Float32Array;
 }
@@ -38,6 +40,8 @@ export interface FlightSample {
   longitude: number;
   latitude: number;
   altitudeM: number;
+  /** Down at this instant, whatever the aircraft was doing when last observed. */
+  onGround: boolean;
   headingDeg: number;
   speedMs: number;
   verticalMs: number;
@@ -71,6 +75,7 @@ interface Cursor {
   source: number;
   n: Vec3;
   altitudeM: number;
+  onGround: boolean;
   heading: number;
   speed: number;
   vertical: number;
@@ -117,7 +122,7 @@ export class Fleet {
   private readonly hint: Uint32Array;
   private readonly state: FleetState;
   private readonly cursor: Cursor = {
-    source: HIDDEN, n: [0, 0, 1], altitudeM: 0, heading: 0, speed: 0, vertical: 0, bank: 0, projectedS: 0,
+    source: HIDDEN, n: [0, 0, 1], altitudeM: 0, onGround: false, heading: 0, speed: 0, vertical: 0, bank: 0, projectedS: 0,
   };
 
   constructor(flights: Flight[]) {
@@ -173,6 +178,7 @@ export class Fleet {
       headingDeg: new Float32Array(this.count),
       pitchDeg: new Float32Array(this.count),
       bankDeg: new Float32Array(this.count),
+      onGround: new Uint8Array(this.count),
       certainty: new Float32Array(this.count),
     };
   }
@@ -199,6 +205,7 @@ export class Fleet {
       state.altitudeM[slot] = cursor.altitudeM;
       state.headingDeg[slot] = cursor.heading;
       state.bankDeg[slot] = cursor.bank;
+      state.onGround[slot] = cursor.onGround ? 1 : 0;
       state.pitchDeg[slot] = Math.atan2(cursor.vertical, Math.max(cursor.speed, 40)) / DEG;
       state.certainty[slot] = cursor.projectedS > 0 ? 1 - 0.55 * Math.min(1, cursor.projectedS / options.horizonS) : 1;
 
@@ -230,6 +237,7 @@ export class Fleet {
       longitude,
       latitude,
       altitudeM: cursor.altitudeM,
+      onGround: cursor.onGround,
       headingDeg: cursor.heading,
       speedMs: cursor.speed,
       verticalMs: cursor.vertical,
@@ -307,6 +315,8 @@ export class Fleet {
     const last = this.start[slot + 1] - 1;
     cursor.projectedS = 0;
     cursor.bank = 0;
+    // The reported flag describes the last observation; earlier ones speak through their altitude.
+    cursor.onGround = this.flights[slot].onGround;
     if (last < first || time < this.time[first] - HOLD_S) {
       cursor.source = HIDDEN;
       return;
@@ -318,7 +328,10 @@ export class Fleet {
     cursor.source = RECORDED;
     if (time <= this.time[first] || first === last) {
       this.hold(slot, first);
-      if (first !== last) this.within(this.start[slot], this.time[first]);
+      if (first !== last) {
+        this.within(first, this.time[first]);
+        cursor.onGround = cursor.altitudeM <= 0;
+      }
       return;
     }
 
@@ -337,6 +350,7 @@ export class Fleet {
     while (i < last - 1 && this.time[i + 1] < time) i++;
     this.hint[slot] = i;
     this.within(i, time);
+    if (time < this.time[last]) cursor.onGround = cursor.altitudeM <= 0;
   }
 
   private hold(slot: number, index: number, rates = true): void {

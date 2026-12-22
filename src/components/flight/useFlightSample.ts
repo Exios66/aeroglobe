@@ -27,6 +27,7 @@ function reported(flight: Flight): FlightSample {
     longitude: flight.longitude,
     latitude: flight.latitude,
     altitudeM: flight.baroAltitude ?? 0,
+    onGround: flight.onGround,
     headingDeg: flight.trueTrack ?? 0,
     speedMs: flight.velocity ?? 0,
     verticalMs: verticalRate(flight) ?? 0,

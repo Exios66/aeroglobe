@@ -125,14 +125,14 @@ function Figure({ label, quantity }: { label: string; quantity: Quantity }) {
 }
 
 /** Heading, bank, altitude, speed and rate of climb, read from the motion model as the clock runs. */
-export function Instruments({ sample, onGround }: { sample: FlightSample; onGround: boolean }) {
+export function Instruments({ sample }: { sample: FlightSample }) {
   const units = useSettingsStore((state) => state.settings.units);
   const palette = useSettingsStore((state) => state.settings.altitudePalette);
   return (
     <section aria-label="Instruments" className="border-t border-line/15 pb-4 pt-3">
       <Compass sample={sample} color={altitudeCss(metersToFeet(sample.altitudeM), palette)} />
       <dl className="mt-3 flex justify-between gap-3">
-        <Figure label="Altitude" quantity={onGround ? { value: 'Ground', unit: '' } : altitudeQuantity(sample.altitudeM, units)} />
+        <Figure label="Altitude" quantity={sample.onGround ? { value: 'Ground', unit: '' } : altitudeQuantity(sample.altitudeM, units)} />
         <Figure label="Ground speed" quantity={speedQuantity(sample.speedMs, units)} />
         <Figure label="Vertical speed" quantity={climbQuantity(sample.verticalMs, units)} />
       </dl>

@@ -42,7 +42,7 @@ function project(view: View, [x, y, z]: [number, number, number]) {
   return { depth, x: windowX(view, dx, dy, dz, depth), y: windowY(view, dx, dy, dz, depth), hidden: behindHorizon(view, dx, dy, dz) };
 }
 
-interface Craft { lon: number; lat: number; altitude?: number; source?: number; certainty?: number; tail?: [number, number] }
+interface Craft { lon: number; lat: number; altitude?: number; onGround?: boolean; source?: number; certainty?: number; tail?: [number, number] }
 
 function stateOf(craft: Craft[]): FleetState {
   const n = craft.length;
@@ -55,6 +55,7 @@ function stateOf(craft: Craft[]): FleetState {
     headingDeg: new Float32Array(n).fill(90),
     pitchDeg: new Float32Array(n),
     bankDeg: new Float32Array(n),
+    onGround: Uint8Array.from(craft, (c) => (c.onGround ? 1 : 0)),
     certainty: Float32Array.from(craft, (c) => c.certainty ?? 1),
   };
   craft.forEach((c, slot) => {
@@ -71,7 +72,7 @@ function lay(craft: Craft[], options: Partial<LayoutOptions> = {}, extra: { view
   layoutFleet(
     layout, stateOf(craft), extra.view ?? lookDown(5_000_000), extra.mask ?? null, extra.lastSeen ?? new Float64Array(n * 3),
     new Float32Array(n).fill(extra.spacing ?? 1e6),
-    { scale: 1, trails: true, prominence: new Float32Array(n).fill(1), selected: -1, hovered: -1, ...options },
+    { scale: 1, trails: true, selected: -1, hovered: -1, ...options },
   );
   return layout;
 }
@@ -203,7 +204,7 @@ describe('fleet layout', () => {
   it('shrinks crowded and parked aircraft, but not a selected one, below its minimum', () => {
     const alone = lay([{ lon: 0, lat: 0 }]).lengthPx[0];
     expect(lay([{ lon: 0, lat: 0 }], {}, { spacing: 1000 }).lengthPx[0]).toBeLessThan(alone * 0.6);
-    expect(lay([{ lon: 0, lat: 0 }], { prominence: Float32Array.of(0.6) }).lengthPx[0]).toBeLessThan(alone * 0.7);
+    expect(lay([{ lon: 0, lat: 0, onGround: true }]).lengthPx[0]).toBeLessThan(alone * 0.7);
     expect(lay([{ lon: 0, lat: 0 }], { selected: 0 }, { spacing: 1000 }).lengthPx[0]).toBeGreaterThan(16);
   });
 

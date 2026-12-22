@@ -84,6 +84,22 @@ describe('sun', () => {
 });
 
 describe('Fleet, between observations', () => {
+  it('knows when a flight that lands was still in the air', () => {
+    const points = cruise(0, 50, 90, 200, [0, 60, 120, 180]).map((point, i) => ({ ...point, altitude: [3000, 1500, 0, 0][i] }));
+    const fleet = new Fleet([flight('a', points, { onGround: true })]);
+    expect([0, 60, 119, 121, 180, 240].map((time) => fleet.sample('a', time, OPTIONS)?.onGround)).toEqual([false, false, false, true, true, true]);
+    expect(fleet.evaluate(60, OPTIONS).onGround[0]).toBe(0);
+    expect(fleet.evaluate(180, OPTIONS).onGround[0]).toBe(1);
+  });
+
+  it('believes the report of an aircraft seen once', () => {
+    const fleet = new Fleet([
+      flight('low', cruise(0, 50, 90, 70, [0], 0)),
+      flight('parked', cruise(1, 50, 90, 0, [0], 0), { onGround: true }),
+    ]);
+    expect(['low', 'parked'].map((id) => fleet.sample(id, 0, OPTIONS)?.onGround)).toEqual([false, true]);
+  });
+
   it('passes through every recorded point', () => {
     const track = cruise(10, 50, 70, 240, [0, 20, 55, 90]);
     const fleet = new Fleet([flight('a', track)]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { globeCredits } from '../../src/globe/environment';
-import { dayGrade, lampGrade, skyGrade } from '../../src/globe/pictures';
+import { dayGrade, lampGrade, narrowStars, skyGrade } from '../../src/globe/pictures';
 
 const graded = (grade: (pixels: Uint8ClampedArray) => void, rgb: [number, number, number]) => {
   const pixels = Uint8ClampedArray.from([...rgb, 255]);
@@ -47,5 +47,12 @@ describe('picture grading', () => {
 
   it('turns the grain between stars into plain space', () => {
     expect(graded(skyGrade([5, 8, 26]), [12, 11, 9]).slice(0, 3)).toEqual([5, 8, 26]);
+  });
+
+  it('narrows a bright star to its centre and leaves faint ones alone', () => {
+    const row = [20, 124, 217, 124, 20, 40, 50];
+    const image = { data: Uint8ClampedArray.from(row.flatMap((v) => [v, v, v, 255])), width: row.length, height: 1 };
+    narrowStars(image);
+    expect([0, 1, 2, 3, 4, 5, 6].map((x) => image.data[x * 4])).toEqual([20, 13, 217, 13, 20, 40, 50]);
   });
 });

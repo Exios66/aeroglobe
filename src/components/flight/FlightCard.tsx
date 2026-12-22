@@ -98,7 +98,8 @@ function Card({ flight: loaded }: { flight: Flight }) {
     ?? (simulated ? 'Simulated, not a real flight' : null)
     ?? (code ? `Operator ${code} is not in the reference data` : 'Operator not in the reference data');
   const { sample } = live;
-  const airborne = !flight.onGround;
+  const airborne = !(sample ?? flight).onGround;
+  const flew = !flight.onGround || track?.some(({ altitude }) => altitude > 0);
   const plausible = isPlausibleAltitude(flight.baroAltitude ?? 0);
   const replayable = track && track.length > 1 && track[track.length - 1].timestamp - track[0].timestamp >= MIN_REPLAY_S;
 
@@ -130,13 +131,13 @@ function Card({ flight: loaded }: { flight: Flight }) {
       {/* Keyed so the next flight starts at the top. */}
       <div key={icao24} className="scroll-area min-h-0 flex-1 px-5">
         <RouteBlock flight={flight} sample={sample} time={live.time} loading={loading} />
-        {sample && <Instruments sample={sample} onGround={flight.onGround} />}
+        {sample && <Instruments sample={sample} />}
         {!plausible && (
           <p className="border-t border-line/15 py-4 text-muted">
             The altitude it reported is not plausible. Its transponder is probably at fault.
           </p>
         )}
-        {airborne && plausible && <AltitudeProfile flight={flight} time={live.time} altitudeM={sample?.altitudeM ?? null} />}
+        {flew && plausible && <AltitudeProfile flight={flight} time={live.time} altitudeM={sample?.altitudeM ?? null} />}
         {sample && live.time > 0 && <Conditions sample={sample} time={live.time} airborne={airborne && plausible} />}
         <AircraftHistoryPanel icao24={icao24} currentId={detail?.recordId} />
         <div className="flex flex-wrap items-center gap-2 border-t border-line/15 py-4">

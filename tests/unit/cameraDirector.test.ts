@@ -22,7 +22,7 @@ function fleetState(aircraft: { lon: number; lat: number; altitude?: number; hea
     time: Date.UTC(2026, 10, 8, 19) / 1000,
     source: new Uint8Array(count), position: new Float64Array(count * 3), tail: new Float64Array(count * 3),
     altitudeM: new Float32Array(count), headingDeg: new Float32Array(count), pitchDeg: new Float32Array(count),
-    bankDeg: new Float32Array(count), certainty: new Float32Array(count),
+    bankDeg: new Float32Array(count), onGround: new Uint8Array(count), certainty: new Float32Array(count),
   };
   aircraft.forEach(({ lon, lat, altitude = 10_000, heading = 90, hidden }, slot) => {
     state.source[slot] = hidden ? HIDDEN : RECORDED;

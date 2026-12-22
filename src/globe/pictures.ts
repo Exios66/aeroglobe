@@ -170,13 +170,33 @@ export function skyGrade(space: Rgb): Grade {
   return (pixels) => {
     for (let i = 0; i < pixels.length; i += 4) {
       const luma = 0.3 * pixels[i] + 0.59 * pixels[i + 1] + 0.11 * pixels[i + 2];
-      const star = clamp01((luma - SKY_FLOOR) / 110) ** 0.8;
+      const star = clamp01((luma - SKY_FLOOR) / 200) ** 0.65;
       for (let c = 0; c < 3; c++) {
         const own = 150 + (pixels[i + c] - luma) * 1.6 + 60 * star + (c === 2 ? 22 : 0);
         pixels[i + c] = space[c] + own * star;
       }
     }
   };
+}
+
+/** Stars brighter than this spread over several pixels of the map, which close up is a square. */
+const SPREAD_STAR = 70;
+
+/** Narrows bright stars to their centre: a pixel keeps less the further it is below its brightest neighbour. */
+export function narrowStars({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>): void {
+  const luma = new Uint8ClampedArray(width * height);
+  for (let i = 0; i < luma.length; i++) luma[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2];
+  for (let i = 0; i < luma.length; i++) {
+    if (luma[i] < SPREAD_STAR) continue;
+    const x = i % width;
+    const y = (i - x) / width;
+    let peak = luma[i];
+    for (let row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row++) {
+      for (let column = Math.max(0, x - 1); column <= Math.min(width - 1, x + 1); column++) peak = Math.max(peak, luma[row * width + column]);
+    }
+    const kept = (luma[i] / peak) ** 4;
+    for (let c = 0; c < 3; c++) data[i * 4 + c] *= kept;
+  }
 }
 
 /** Loads and grades the six faces of the star map, one at a time to stay out of the way. */
@@ -189,6 +209,7 @@ export async function loadSky(urlOf: (face: string) => string, space: Rgb): Prom
     ctx.drawImage(picture, 0, 0);
     picture.close();
     const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    narrowStars(image);
     grade(image.data);
     faces[name] = image;
   }

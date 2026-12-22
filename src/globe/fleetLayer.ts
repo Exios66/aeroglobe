@@ -36,8 +36,6 @@ export interface FleetLayer {
 
 /** Crowding is regional and changes slowly, so it is measured again only this often. */
 const DENSITY_MS = 4000;
-/** Parked aircraft are drawn smaller, so an airport's apron does not bury the traffic above it. */
-const PARKED_SHARE = 0.6;
 const POINTER_REACH_PX = 14;
 
 /** Last observed position of every slot, which is where a projected trail stops being dashed. */
@@ -74,7 +72,7 @@ export function createFleetLayer(viewer: Viewer): FleetLayer {
   let lastSeen: Float64Array = new Float64Array(0);
   let selectedId: string | null = null;
   let hoveredId: string | null = null;
-  const options: LayoutOptions = { scale: 1, trails: true, prominence: new Float32Array(0), selected: -1, hovered: -1 };
+  const options: LayoutOptions = { scale: 1, trails: true, selected: -1, hovered: -1 };
   let labelsOn = true;
   let theme: Theme = 'night';
   /** The picture no longer matches the layout, for a reason other than the camera. */
@@ -142,7 +140,6 @@ export function createFleetLayer(viewer: Viewer): FleetLayer {
         spacing = new Float32Array(count);
       }
       layout.count = 0;
-      options.prominence = Float32Array.from(next?.flights ?? [], (flight) => (flight.onGround ? PARKED_SHARE : 1));
       lastSeen = next ? lastSeenPositions(next) : new Float64Array(0);
       measuredAt = -Infinity;
       findEmphasised();

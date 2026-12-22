@@ -25,6 +25,8 @@ const FAR_PX = 5.5;
 const NEAR_PX = 44;
 /** Crowded aircraft shrink towards this share of their size. */
 const CROWDED_SHARE = 0.5;
+/** Parked aircraft are drawn smaller, so an airport's apron does not bury the traffic above it. */
+const PARKED_SHARE = 0.6;
 const HOVERED_SCALE = 1.25;
 const SELECTED_SCALE = 1.5;
 const SELECTED_MIN_PX = 17;
@@ -46,8 +48,6 @@ export interface LayoutOptions {
   /** Size multiplier from the Display panel. */
   scale: number;
   trails: boolean;
-  /** Per-slot share of the usual size, for aircraft that matter less, such as parked ones. */
-  prominence: Float32Array;
   selected: number;
   hovered: number;
 }
@@ -161,7 +161,7 @@ export function layoutFleet(
     const pixels = view.pixelsPerMetre / depth;
     const preferred = preferredLengthPx(Math.sqrt(dx * dx + dy * dy + dz * dz)) * options.scale;
     const uncrowded = smoothstep(0.25, 1.35, (spacing[slot] * pixels) / preferred);
-    let readable = preferred * options.prominence[slot] * (CROWDED_SHARE + (1 - CROWDED_SHARE) * uncrowded);
+    let readable = preferred * (state.onGround[slot] ? PARKED_SHARE : 1) * (CROWDED_SHARE + (1 - CROWDED_SHARE) * uncrowded);
     if (slot === selected) readable = Math.max(SELECTED_MIN_PX * options.scale, readable * SELECTED_SCALE);
     else if (slot === hovered) readable = Math.max(SELECTED_MIN_PX * 0.7 * options.scale, readable * HOVERED_SCALE);
     const px = drawnLengthPx(readable, AIRCRAFT_LENGTH_M * pixels);
