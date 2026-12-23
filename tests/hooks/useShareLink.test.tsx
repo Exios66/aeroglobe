@@ -47,6 +47,24 @@ describe('a shared link that asks for something that is not there', () => {
     expect(missing()).toBeNull();
   });
 
+  it.each([
+    [{ day: '2026-01-01', hour: 0 }, { part: 'day', value: '2026-01-01' }],
+    [{ day: '2026-10-12', hour: 3 }, { part: 'hour', value: '3' }],
+  ])('keeps saying so when the aircraft of the link is there: %o', async (link, notice) => {
+    const { missing, useFlightStore } = await open({ ...link, flight: 'abc123' });
+    await waitFor(() => expect(useFlightStore.getState().selectedFlightId).toBe('abc123'));
+    expect(missing()).toEqual(notice);
+  });
+
+  it('gives way to an hour the visitor chooses while the link is still loading', async () => {
+    const { missing, useUiStore, useFlightStore } = await open({ day: '2026-10-12', hour: 3, flight: 'abc123' });
+    const { fleet } = useFlightStore.getState();
+    useUiStore.getState().setSelectedHour(0);
+    await waitFor(() => expect(useFlightStore.getState().fleet).not.toBe(fleet));
+    expect(missing()).toBeNull();
+    expect(useFlightStore.getState().selectedFlightId).toBeNull();
+  });
+
   it('says nothing when all of it is there', async () => {
     const { missing, useFlightStore } = await open({ day: '2026-10-12', hour: 0, flight: 'abc123' });
     await waitFor(() => expect(useFlightStore.getState().selectedFlightId).toBe('abc123'));

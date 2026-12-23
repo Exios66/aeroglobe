@@ -36,6 +36,17 @@ describe('FlightCard accessibility', () => {
     expect(row).toHaveFocus();
   });
 
+  it.each([[true, 'globe'], [false, 'search']])('on closing, with a touch screen %s, moves focus from a text field to the %s', (touch, target) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: touch && query === '(pointer: coarse)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    useFlightStore.getState().setFlights(states);
+    render(<><input aria-label="search" /><div role="application" aria-label="globe" tabIndex={0} /><FlightCard /></>);
+    screen.getByLabelText('search').focus();
+    select(0);
+    act(() => useFlightStore.getState().selectFlight(null));
+    expect(screen.getByLabelText(target)).toHaveFocus();
+    vi.unstubAllGlobals();
+  });
+
   it('keeps the flight on Escape while a drawer covers the card', async () => {
     useFlightStore.getState().setFlights(states);
     const page = (cardShown: boolean) => <div className="shell" data-card={cardShown || undefined}><FlightCard /></div>;

@@ -1,7 +1,7 @@
 # AeroGlobe: portfolio-grade redesign
 
 - **Date:** 2026-12-22
-- **Status:** In progress. The owner asked for the work directly and left the direction open, so the choices below are proposals already built, not sign-offs.
+- **Status:** Shipped in December 2026.
 - **Builds on:** `2026-10-14-aeroglobe-historical-first-design.md`. The static data pipeline and file formats do not change.
 
 ## Why
@@ -78,4 +78,4 @@ On phones the rail becomes a bottom tab bar, and drawers and the flight card bec
 
 ## Not in this change
 
-Merging, deploying to `gh-pages`, publishing a historical day, and the live API on the public site. The first two wait for the owner.
+Publishing a historical day, and the live API on the public site.

@@ -53,6 +53,17 @@ describe('AircraftHistoryPanel', () => {
     expect(useUiStore.getState().playbackTime?.getTime()).toBe(1760230000 * 1000);
   });
 
+  it('is not overtaken by another hour that is still loading', async () => {
+    const user = userEvent.setup();
+    const target = record('2026-10-12/abc123/3', 'abc123', 1760230000, 'KORD', 'KDEN');
+    useCatalogStore.setState({ records: [target], airports: new Map(), airlines: new Map(), dayDate: '2025-10-12' });
+    useUiStore.setState({ loadedHour: 0, selectedHour: 5, pendingSeek: null });
+    render(<AircraftHistoryPanel icao24="abc123" />);
+    await user.click(screen.getByRole('button', { name: /KORD → KDEN/ }));
+    expect(useUiStore.getState()).toMatchObject({ selectedHour: 0, pendingSeek: { time: new Date(1760230000 * 1000), playing: true } });
+    useUiStore.setState({ selectedHour: null, pendingSeek: null });
+  });
+
   it('marks the row whose flight window contains the loaded track', () => {
     const other = record('2026-10-12/abc123/1', 'abc123', 1760230000, 'KORD', 'KDEN');
     const loaded = record('2026-10-12/abc123/3', 'abc123', 1760340000, 'KSEA', 'KORD');

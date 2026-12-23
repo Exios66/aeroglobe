@@ -32,15 +32,24 @@ function toEntry(flight: Flight): Omit<LogbookEntry, 'id'> | null {
 export function AddToLogbook({ flight }: { flight: Flight }) {
   const [result, setResult] = useState<'idle' | 'added' | 'failed'>('idle');
   const entry = toEntry(flight);
-  const log = () => {
+  const log = async () => {
     if (!entry) return;
-    useLogbookStore.getState().add(entry).then(() => setResult('added'), () => setResult('failed'));
+    try {
+      const { loaded, load, add } = useLogbookStore.getState();
+      if (!loaded) await load();
+      const { entries } = useLogbookStore.getState();
+      const logged = entry.linkedFlightId && entries.some(({ linkedFlightId }) => linkedFlightId === entry.linkedFlightId);
+      if (!logged) await add(entry);
+      setResult('added');
+    } catch {
+      setResult('failed');
+    }
   };
   return (
     <>
       <Button
         disabled={!entry || result === 'added'}
-        onClick={log}
+        onClick={() => void log()}
       >
         Add to logbook
       </Button>

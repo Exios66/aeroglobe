@@ -93,7 +93,7 @@ describe('Tour', () => {
 
   it('starts at the recorded moment, slowly, and restores the speed', () => {
     show();
-    expect(useUiStore.getState().seekRequest).toEqual({ time: END });
+    expect(useUiStore.getState().seekRequest).toMatchObject({ time: END });
     expect(useUiStore.getState().playbackSpeed).toBe(10);
     act(() => useUiStore.getState().setTourStep(null));
     expect(useUiStore.getState().playbackSpeed).toBe(60);

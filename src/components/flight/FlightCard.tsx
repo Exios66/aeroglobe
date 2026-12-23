@@ -93,7 +93,10 @@ function Card({ flight: loaded }: { flight: Flight }) {
   useEffect(() => {
     const before = document.activeElement;
     return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+      // Back in a text field, a touch screen would put its keyboard over the globe.
+      const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      const target = touch && before instanceof HTMLInputElement ? document.querySelector('[role="application"]') : before;
+      if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true });
     };
   }, []);
   // The heading and not a button, so that the space bar still plays and pauses.

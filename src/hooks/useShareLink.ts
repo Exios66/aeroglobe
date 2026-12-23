@@ -103,8 +103,12 @@ export function restoreSharedView(shared: SharedView): () => void {
 
   const showView = () => {
     const { flights, selectFlight } = useFlightStore.getState();
-    if (shared.flight && flights.has(shared.flight)) selectFlight(shared.flight);
-    else if (shared.flight) reportMissing('flight', shared.flight);
+    if (shared.flight && flights.has(shared.flight)) {
+      // This choice is the link's, not the visitor's, so a notice about the day or hour stays.
+      const { missing } = useMissingFromLink.getState();
+      selectFlight(shared.flight);
+      useMissingFromLink.setState({ missing });
+    } else if (shared.flight) reportMissing('flight', shared.flight);
     if (!shared.view) return;
     const { view } = shared;
     // Selecting a flight sends the camera to it; the sender's own framing comes after that.
@@ -145,9 +149,12 @@ export function restoreSharedView(shared: SharedView): () => void {
     const before = useFlightStore.getState().fleet;
     if (day && day !== requestedDay) ui.setSelectedDataDay(day);
     ui.setSelectedHour(hour);
+    const askedDay = useUiStore.getState().selectedDataDay;
     if (shared.time !== undefined) ui.setPendingSeek({ time: new Date(shared.time), playing: false });
     cancel = when(() => useFlightStore.getState().fleet !== before && useUiStore.getState().pendingSeek === null, () => {
-      const { loadedHour, timeWindow, seek } = useUiStore.getState();
+      const { loadedHour, timeWindow, seek, selectedHour, selectedDataDay } = useUiStore.getState();
+      // The visitor chose another hour or day while the link's was loading.
+      if (selectedHour !== hour || selectedDataDay !== askedDay) return;
       if (hour !== null && hour !== loadedHour) {
         reportMissing('hour', hour);
         // The time in the link belongs to the missing hour, so the one that is here opens as it would by itself.

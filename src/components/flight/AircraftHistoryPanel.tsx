@@ -80,7 +80,9 @@ export function seekToFlight(record: FlightRecord, selectFlight: (icao24: string
   const depTime = Math.max(record.dep.t * 1000, midnight);
   const depHour = hourOf(depTime / 1000);
   selectFlight(record.icao24);
-  if (ui.loadedHour === depHour) {
+  // Another hour that is still loading would take over the clock when it arrives.
+  const isLeaving = ui.selectedHour !== null && ui.selectedHour !== depHour;
+  if (ui.loadedHour === depHour && !isLeaving) {
     ui.seek(depTime);
     ui.setPlaybackPlaying(true);
   } else {

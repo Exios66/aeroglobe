@@ -8,6 +8,9 @@ export type DrawerId = 'traffic' | 'filters' | 'display' | 'logbook';
 /** `free` leaves the camera alone; the others keep it on the selected aircraft. */
 export type FollowMode = 'free' | 'orbit' | 'chase';
 
+/** How far behind now a jump must go to count as one into the past. */
+const HISTORICAL_AFTER_MS = 2 * 60_000;
+
 interface UiStoreState {
   drawer: DrawerId | null;
   setDrawer: (value: DrawerId | null) => void;
@@ -23,8 +26,11 @@ interface UiStoreState {
   setTourStep: (value: number | null) => void;
   playbackTime: Date | null;
   setPlaybackTime: (value: Date | null) => void;
-  /** A clock jump asked for by the UI, as opposed to the clock reporting its own progress. */
-  seekRequest: { time: number } | null;
+  /**
+   * A clock jump asked for by the UI, as opposed to the clock reporting its own progress. It is
+   * `past` if it went well behind the present, for which the API is asked for past traffic.
+   */
+  seekRequest: { time: number; past: boolean } | null;
   /** Moves the clock, in Unix milliseconds. */
   seek: (time: number) => void;
   timeWindow: TimeWindow | null;
@@ -75,7 +81,7 @@ export const useUiStore = create<UiStoreState>((set) => ({
   playbackTime: null,
   setPlaybackTime: (playbackTime) => set({ playbackTime }),
   seekRequest: null,
-  seek: (time) => set({ seekRequest: { time }, playbackTime: new Date(time) }),
+  seek: (time) => set({ seekRequest: { time, past: Date.now() - time > HISTORICAL_AFTER_MS }, playbackTime: new Date(time) }),
   timeWindow: null,
   setTimeWindow: (timeWindow) => set({ timeWindow }),
   followMode: 'free',

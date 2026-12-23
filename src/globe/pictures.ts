@@ -146,7 +146,7 @@ export class PictureTileProvider extends CanvasTileProvider {
 }
 
 /** Grades one tile fetched from a server. Bitmaps from Cesium arrive upside down, ready for WebGL. */
-export function gradeTile(image: ImageBitmap | HTMLImageElement | HTMLCanvasElement, grade: Grade): ImageData {
+export function gradeTile(image: ImageBitmap | HTMLImageElement | HTMLCanvasElement, grade: Grade, blankEast = 0): ImageData {
   const { width, height } = image;
   const [, ctx] = createTileCanvas(Math.max(width, height), true);
   if (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) {
@@ -154,6 +154,7 @@ export function gradeTile(image: ImageBitmap | HTMLImageElement | HTMLCanvasElem
     ctx.scale(1, -1);
   }
   ctx.drawImage(image, 0, 0);
+  if (blankEast) ctx.drawImage(image, width - blankEast - 1, 0, 1, height, width - blankEast, 0, blankEast, height);
   const pixels = ctx.getImageData(0, 0, width, height);
   grade(pixels.data);
   return pixels;

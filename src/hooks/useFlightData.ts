@@ -9,9 +9,6 @@ function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** How far behind now the clock must be before the API is asked for past traffic. */
-const HISTORICAL_AFTER_MS = 2 * 60_000;
-
 const POLLING_ENABLED = shouldPollApi(import.meta.env);
 
 type FlightDataState = {
@@ -114,7 +111,7 @@ export function useFlightData() {
     const poller = new FlightPoller({
       getPlaybackTime: () => {
         const { seekRequest } = useUiStore.getState();
-        return seekRequest && Date.now() - seekRequest.time > HISTORICAL_AFTER_MS ? new Date(seekRequest.time) : null;
+        return seekRequest?.past ? new Date(seekRequest.time) : null;
       },
       onData: (response) => {
         flushSync(() => {

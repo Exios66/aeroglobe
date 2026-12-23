@@ -94,13 +94,16 @@ export function useGlobe(viewer: Viewer | null) {
   const nextHour = useUiStore((state) => (state.loadedHour != null && (state.dayHours[state.loadedHour + 1] ?? 0) > 0
     ? state.loadedHour + 1
     : null));
+  const hourEnd = useUiStore((state) => (state.loadedHour != null && state.dayHours.filter((count) => count > 0).length > 1
+    ? state.loadedHour + 1
+    : null));
   const logbookEntries = useLogbookStore((state) => state.entries);
 
   const loaded = selectedId ? flights.get(selectedId) ?? null : null;
   const selected = useCurrentLeg(loaded);
   const range = useMemo(
-    () => timeWindow(fleet, settings.projectMotion, nextHour),
-    [fleet, settings.projectMotion, nextHour],
+    () => timeWindow(fleet, settings.projectMotion, nextHour, hourEnd),
+    [fleet, settings.projectMotion, nextHour, hourEnd],
   );
   const options = useRef<EvaluateOptions>({ project: true, horizonS: PROJECTION_HORIZON_S, tailS: 0 });
   /** Set whenever something other than the clock changes what the next frame must show. */

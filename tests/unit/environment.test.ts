@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { globeCredits, lampStrength, outlineStrength } from '../../src/globe/environment';
+import { blankEast, globeCredits, lampStrength, outlineStrength } from '../../src/globe/environment';
 import { dayGrade, lampGrade, narrowStars, skyGrade } from '../../src/globe/pictures';
 
 const graded = (grade: (pixels: Uint8ClampedArray) => void, rgb: [number, number, number]) => {
@@ -22,6 +22,13 @@ describe('globeCredits', () => {
   it('links the OpenStreetMap credit to its copyright page', () => {
     const osm = globeCredits({ globeStyle: 'street', borders: true }).find((credit) => credit.label.includes('OpenStreetMap'));
     expect(osm?.href).toBe('https://www.openstreetmap.org/copyright');
+  });
+});
+
+describe('blankEast', () => {
+  it('counts the dark columns at the date line, and only there', () => {
+    expect([4, 5, 6, 8].map((level) => blankEast(2 ** level - 1, level))).toEqual([0, 1, 2, 8]);
+    expect(blankEast(0, 6)).toBe(0);
   });
 });
 

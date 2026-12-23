@@ -29,7 +29,7 @@ const detail = {
   ] as [number, number][],
 };
 
-function seedSelectedFlight(depIcao: string, arrIcao: string): void {
+function seedSelectedFlight(depIcao: string, arrIcao: string, recordId?: string): void {
   useFlightStore.setState({
     flights: new Map([[
       'f00002',
@@ -44,7 +44,7 @@ function seedSelectedFlight(depIcao: string, arrIcao: string): void {
         trueTrack: 250,
         onGround: false,
         lastContact: 1,
-        detail: { ...detail, originIcao: depIcao, destinationIcao: arrIcao },
+        detail: { ...detail, originIcao: depIcao, destinationIcao: arrIcao, recordId },
       },
     ]]),
     selectedFlightId: 'f00002',
@@ -76,6 +76,20 @@ describe('FlightCard Add to logbook', () => {
       departure.getDate(),
     ).padStart(2, '0')}`;
     expect(entry.date).toBe(expectedDay);
+  });
+
+  it('logs a recorded flight once, however often its card is opened', async () => {
+    setLogbookStorage(createMemoryLogbookStorage());
+    useLogbookStore.setState({ entries: [], loaded: false });
+    seedSelectedFlight('KORD', 'KDEN', 'r1');
+    const user = userEvent.setup();
+    for (let i = 0; i < 2; i++) {
+      const card = render(<FlightCard />);
+      await user.click(screen.getByRole('button', { name: /add to logbook/i }));
+      expect(screen.getByRole('status')).toHaveTextContent('Added to your logbook.');
+      card.unmount();
+    }
+    expect(useLogbookStore.getState().entries).toHaveLength(1);
   });
 
   it('stays disabled when a snapshot has no resolved route', () => {

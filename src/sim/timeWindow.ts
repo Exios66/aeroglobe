@@ -15,15 +15,18 @@ export interface TimeWindow {
 
 /**
  * The range the clock may cover: the recording, plus one hour of projection when that is on and
- * some aircraft were still airborne at the end. When the data continues in the next hour's file,
- * which `nextHour` gives as an hour of the day in UTC, the range is this hour alone: observations
- * of a few aircraft may reach past either end of it, but the neighbouring files have them all.
+ * some aircraft were still airborne at the end. There is no projection when the data continues in
+ * the next hour's file, which `nextHour` gives as an hour of the day in UTC. In a day of several
+ * files, `hourEnd` is where this file's hour ends, and the recording is that hour alone:
+ * observations of a few aircraft may reach far past either end of it, but the other files have them all.
  */
-export function timeWindow(fleet: Fleet | null, project: boolean, nextHour: number | null = null): TimeWindow | null {
+export function timeWindow(
+  fleet: Fleet | null, project: boolean, nextHour: number | null = null, hourEnd: number | null = nextHour,
+): TimeWindow | null {
   if (!fleet?.bounds) return null;
   let [start, recordedEnd] = fleet.bounds.map((seconds) => seconds * 1000);
-  if (nextHour !== null) {
-    const sinceBoundary = (((start - nextHour * HOUR_MS) % DAY_MS) + DAY_MS) % DAY_MS;
+  if (hourEnd !== null) {
+    const sinceBoundary = (((start - hourEnd * HOUR_MS) % DAY_MS) + DAY_MS) % DAY_MS;
     const boundary = start - sinceBoundary + DAY_MS;
     start = Math.max(start, boundary - HOUR_MS);
     recordedEnd = Math.min(recordedEnd, boundary);

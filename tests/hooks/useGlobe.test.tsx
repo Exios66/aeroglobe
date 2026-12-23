@@ -278,7 +278,8 @@ describe('useGlobe clock', () => {
 
   it('loops a day of several hours back to its first, still playing', () => {
     useCatalogStore.setState({ dayDate: '2026-10-12' });
-    useUiStore.setState({ loadedHour: 5, dayHours: [0, 0, 9, 2, 0, 7] });
+    // The recording lies in the hour from 22:00.
+    useUiStore.setState({ loadedHour: 22, dayHours: Array.from({ length: 24 }, (_, hour) => ({ 2: 9, 3: 2, 22: 7 })[hour] ?? 0) });
     mount();
     act(() => useUiStore.getState().setPlaybackPlaying(true));
     act(() => viewer.advanceTo(END + 3600));

@@ -255,6 +255,14 @@ const DETAIL = {
 };
 const DETAIL_TERRAIN_LEVEL = 4;
 
+/**
+ * Columns left dark at the date line, on the eastern edge of NASA's daytime tiles: one at tile
+ * level 5, and twice as many at each level after it.
+ */
+export function blankEast(x: number, level: number): number {
+  return level >= 5 && x === 2 ** level - 1 ? 2 ** (level - 5) : 0;
+}
+
 /** Lamps in the bundled night picture reach about half brightness; in NASA's tiles, nearly full. */
 const LAMP_GAIN = { night: 1, nightDetail: 0.5 };
 
@@ -413,7 +421,7 @@ export function createEnvironment(viewer: Viewer): Environment {
       return image?.then((loaded) => {
         failures = 0;
         // Cesium uploads ImageData as readily as the element types it declares.
-        return grade ? gradeTile(loaded, grade) as unknown as ImageBitmap : loaded;
+        return grade ? gradeTile(loaded, grade, slot === 'dayDetail' ? blankEast(args[0], args[2]) : 0) as unknown as ImageBitmap : loaded;
       });
     };
     provider.errorEvent.addEventListener(() => {

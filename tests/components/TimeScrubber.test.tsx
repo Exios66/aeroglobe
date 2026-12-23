@@ -95,7 +95,7 @@ describe('TimeScrubber track', () => {
     fireEvent.change(slider(), { target: { value: String(Date.UTC(2026, 10, 8, 19, 10)) } });
     expect(slider()).toHaveAttribute('aria-valuetext', '19:10 UTC, projected');
     fireEvent.click(screen.getByRole('button', { name: 'Go to recording' }));
-    expect(useUiStore.getState().seekRequest).toEqual({ time: RECORDED_END });
+    expect(useUiStore.getState().seekRequest).toMatchObject({ time: RECORDED_END });
   });
 
   it('keeps the drawing from covering the bars and the slider', () => {

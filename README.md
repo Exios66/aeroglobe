@@ -53,7 +53,7 @@ You need Node.js 22.12 or newer and a browser with WebGL.
 
 ```bash
 npm install
-DATA_SOURCE=fixtures npm run build   # prepares the simulated day; needs no network
+DATA_SOURCE=sample npm run build     # prepares the simulated day; needs no network
 npm run dev                          # http://localhost:5173
 ```
 
@@ -63,7 +63,7 @@ No key or account is needed. To use a real recording, run `npm run build` withou
 | --- | --- |
 | `snapshot` (default) | A new OpenSky snapshot and the simulated day |
 | `sample` | The simulated day and the snapshot already in `public/data/` |
-| `fixtures` (default in CI) | The simulated day alone, always the same |
+| `fixtures` (default in CI) | The simulated day alone, always the same. It removes any recording from `public/data/` |
 
 `npm run dev:all` also starts the Express API and shows current traffic from it instead of the prepared data. If OpenSky does not answer, the API returns made-up aircraft and labels them as such. Optional settings and keys are described in [`.env.example`](.env.example).
 
@@ -72,7 +72,7 @@ No key or account is needed. To use a real recording, run `npm run build` withou
 ```bash
 npm run lint
 npm test
-DATA_SOURCE=fixtures npm run build
+DATA_SOURCE=sample npm run build
 npm run build:check
 ```
 
@@ -83,10 +83,12 @@ npm run build:check
 The site is the `gh-pages` branch, served from its root:
 
 ```bash
-VITE_BASE=/aeroglobe/ npm run build
+DATA_SOURCE=sample VITE_BASE=/aeroglobe/ npm run build
 VITE_BASE=/aeroglobe/ npm run build:check
 # Commit the contents of dist/ to gh-pages.
 ```
+
+This republishes the recording in `public/data/`, which git does not track. On a fresh clone, or after a `fixtures` build, first copy `data/` from the `gh-pages` branch to `public/data/`. Leave out `DATA_SOURCE` to take a new recording instead. Before publishing, check that `build:check` says the page opens on a day marked `(opensky)`, not `(simulated)`.
 
 Automatic Vercel deployments are switched off. `VITE_DATA_BASE_URL`, read at build time, points the app at data published elsewhere.
 

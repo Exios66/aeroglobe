@@ -333,6 +333,13 @@ describe('timeWindow', () => {
     expect(timeWindow(fleet, true, 1)!.end).toBe(130_000);
     expect(timeWindow(new Fleet([]), true)).toBeNull();
   });
+  it('keeps the last hour of a day to itself, and still projects from it', () => {
+    const hour = 3_600;
+    const parked: FlightTrackPoint[] = [14 * hour, 23.5 * hour].map((timestamp) => ({ longitude: 5, latitude: 5, altitude: 0, timestamp, speed: 0, heading: 0 }));
+    const last = new Fleet([flight('a', cruise(0, 0, 90, 250, [23 * hour, 23.5 * hour, 24 * hour - 10])), flight('b', parked)]);
+    const recordedEnd = (24 * hour - 10) * 1_000;
+    expect(timeWindow(last, true, null, 24)).toEqual({ start: 23 * hour * 1_000, recordedEnd, end: recordedEnd + hour * 1_000 });
+  });
   it('keeps to its own hour when the next one was recorded, though some observations reach past it', () => {
     const hour = 3_600;
     const reaching = new Fleet([flight('a', cruise(0, 0, 90, 250, [23 * hour - 50, 23.5 * hour, 24 * hour + 40]))]);

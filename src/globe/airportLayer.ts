@@ -166,14 +166,14 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
       next.add({
         position,
         show: !claimed.has(code),
-        image,
         scale: 0.5,
         color: Color.WHITE.withAlpha(OPACITY[theme]),
         // Smaller from afar and fading in, so a new level arrives without a jump.
         scaleByDistance: new NearFarScalar(reveal * 0.12, 1.1, reveal, 0.72),
         translucencyByDistance: new NearFarScalar(reveal * 0.82, 1, reveal, 0),
         distanceDisplayCondition: new DistanceDisplayCondition(0, reveal),
-      });
+        // Named, so that all of them share one picture in the texture atlas.
+      }).setImage('mark', image);
     }
     next.show = shown;
     // First in the scene, so aircraft are drawn over it.
@@ -260,6 +260,12 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
     chooseLabels();
   });
 
+  // A code drawn for the first time reaches the texture atlas after the frame that asked for it.
+  const stopWatching = scene.postRender.addEventListener(() => {
+    const isReady = (labels as unknown as { ready: boolean }).ready;
+    if (shown && !isReady && naming.some((i) => i >= 0)) scene.requestRender();
+  });
+
   whenFontReady([FONT], () => {
     if (destroyed) return;
     fontReady = true;
@@ -300,6 +306,7 @@ export function createAirportLayer(viewer: Viewer): AirportLayer {
       destroyed = true;
       clearTimeout(timer);
       removeListener();
+      stopWatching();
       if (viewer.isDestroyed()) return;
       scene.primitives.remove(labels);
       if (marks) scene.primitives.remove(marks);

@@ -75,6 +75,7 @@ describe('createAirportLayer', () => {
     const collections: BillboardCollection[] = [];
     const scene = {
       preRender: new Event(),
+      postRender: new Event(),
       requestRender: vi.fn(),
       primitives: { add: (part: BillboardCollection) => { collections.push(part); return part; }, remove: () => true },
     };
@@ -82,9 +83,13 @@ describe('createAirportLayer', () => {
     const layer = createAirportLayer(viewer);
     layer.setAirports(new Map(airports.map((row) => [row[0], row])));
     const [labels] = collections;
+    const marks = collections[collections.length - 1];
     const shown = () => Array.from({ length: labels.length }, (_, i) => labels.get(i)).filter(({ show }) => show);
     return {
       shown,
+      scene,
+      labels,
+      marks,
       board: textBoardOf(viewer),
       /** The codes shown after the next frame in which a choice is due. */
       draw: () => {
@@ -94,6 +99,26 @@ describe('createAirportLayer', () => {
       },
     };
   }
+
+  it('asks for another frame until the codes it chose are in the texture atlas', () => {
+    const { scene, labels, draw } = stage([airport('AAAA', 'QQA', 0, 0)], 500_000, -90);
+    const ready = vi.spyOn(labels as unknown as { ready: boolean }, 'ready', 'get').mockReturnValue(false);
+    scene.requestRender.mockClear();
+    scene.postRender.raiseEvent();
+    expect(scene.requestRender).not.toHaveBeenCalled();
+    draw();
+    scene.requestRender.mockClear();
+    scene.postRender.raiseEvent();
+    expect(scene.requestRender).toHaveBeenCalledOnce();
+    ready.mockReturnValue(true);
+    scene.postRender.raiseEvent();
+    expect(scene.requestRender).toHaveBeenCalledOnce();
+  });
+
+  it('draws every mark from one shared picture', () => {
+    const { marks } = stage([airport('AAAA', 'QQA', 0, 0), airport('BBBB', 'QQB', 0, 1)], 500_000, -90);
+    expect([marks.get(0).image, marks.get(1).image]).toEqual(['mark', 'mark']);
+  });
 
   it('leaves out a code where an aircraft has its name, and brings it back when the name has gone', () => {
     const { board, draw } = stage([airport('AAAA', 'QQA', 0, 0), airport('BBBB', 'QQB', 0, 1)], 500_000, -90);

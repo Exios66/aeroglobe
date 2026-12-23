@@ -136,6 +136,17 @@ describe('useFlightData polling gate', () => {
     expect(callbacks.getPlaybackTime?.()).toBeNull();
   });
 
+  it('stays live after a jump to the present, however long ago that was', async () => {
+    const { useFlightData, useUiStore } = await loadHook(API);
+    renderHook(useFlightData);
+    const callbacks = poller.constructor.mock.calls[0][0] as ConstructorParameters<typeof FlightPoller>[0];
+    const now = Date.now();
+    act(() => useUiStore.getState().seek(now - 5_000));
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 600_000);
+    expect(callbacks.getPlaybackTime?.()).toBeNull();
+    clock.mockRestore();
+  });
+
   it('updates data and clears a prior error when an enabled poller recovers', async () => {
     const { useFlightData } = await loadHook(API);
     const { result } = renderHook(useFlightData);

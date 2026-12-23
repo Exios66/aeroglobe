@@ -26,6 +26,7 @@ The interface, the globe and the motion model are rebuilt. The data format is un
 - Aircraft point where they are heading from every camera angle.
 - Imagery, coastlines, time zones and fonts are bundled, so the globe needs no map server.
 - A paused globe no longer redraws.
+- The bundled Earth picture is the same NASA picture as the detail tiles, so snow no longer ends at a tile edge.
 - Aircraft that fly several legs in a day show the leg flown at the time on the clock, and one that lands is shown as airborne until it does.
 - Node.js 22.12 or newer is required; CI also runs `build:check`.
 
