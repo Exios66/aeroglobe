@@ -92,6 +92,17 @@ describe('FlightCard Add to logbook', () => {
     expect(useLogbookStore.getState().entries).toHaveLength(1);
   });
 
+  it('logs a flight once when the button is pressed twice in a row', async () => {
+    setLogbookStorage(createMemoryLogbookStorage());
+    useLogbookStore.setState({ entries: [], loaded: false });
+    seedSelectedFlight('KORD', 'KDEN', 'r1');
+    render(<FlightCard />);
+    const button = screen.getByRole('button', { name: /add to logbook/i });
+    act(() => { button.click(); button.click(); });
+    expect(await screen.findByRole('status')).toHaveTextContent('Added to your logbook.');
+    expect(useLogbookStore.getState().entries).toHaveLength(1);
+  });
+
   it('stays disabled when a snapshot has no resolved route', () => {
     setLogbookStorage(createMemoryLogbookStorage());
     useFlightStore.setState({

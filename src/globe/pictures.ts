@@ -154,7 +154,11 @@ export function gradeTile(image: ImageBitmap | HTMLImageElement | HTMLCanvasElem
     ctx.scale(1, -1);
   }
   ctx.drawImage(image, 0, 0);
-  if (blankEast) ctx.drawImage(image, width - blankEast - 1, 0, 1, height, width - blankEast, 0, blankEast, height);
+  if (blankEast) {
+    // Smoothing would mix the stretched column with the blank ones beside it.
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image, width - blankEast - 1, 0, 1, height, width - blankEast, 0, blankEast, height);
+  }
   const pixels = ctx.getImageData(0, 0, width, height);
   grade(pixels.data);
   return pixels;

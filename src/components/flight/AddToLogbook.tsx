@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { LogbookEntry } from '../../logbook/db';
 import { useLogbookStore } from '../../logbook/logbookStore';
 import type { Flight } from '../../types/flight';
@@ -32,8 +32,10 @@ function toEntry(flight: Flight): Omit<LogbookEntry, 'id'> | null {
 export function AddToLogbook({ flight }: { flight: Flight }) {
   const [result, setResult] = useState<'idle' | 'added' | 'failed'>('idle');
   const entry = toEntry(flight);
+  const saving = useRef(false);
   const log = async () => {
-    if (!entry) return;
+    if (!entry || saving.current) return;
+    saving.current = true;
     try {
       const { loaded, load, add } = useLogbookStore.getState();
       if (!loaded) await load();
@@ -43,6 +45,8 @@ export function AddToLogbook({ flight }: { flight: Flight }) {
       setResult('added');
     } catch {
       setResult('failed');
+    } finally {
+      saving.current = false;
     }
   };
   return (
