@@ -1,79 +1,253 @@
-import { useState } from 'react';
-import { useFilterStore } from '../../store';
-import { SearchResults } from './SearchResults';
+import { useId, useMemo, useRef, useState } from 'react';
+import { useGlobeApi } from '../../globe/globeApi';
+import { useOnePanel } from '../../hooks/useMediaQuery';
+import { useSearch } from '../../hooks/useSearch';
+import { useTraffic } from '../../hooks/useTraffic';
+import { flightsOfAirframe } from '../../services/flightHistory';
+import { exampleQueries, type AirportHit, type RouteHit } from '../../search/places';
+import { useCatalogStore, useFilterStore, useFlightStore, useSettingsStore, useUiStore } from '../../store';
+import type { FlightSearchResult } from '../../types/flight';
+import { cn } from '../../utils/cn';
+import { countryName, formatAltitude } from '../../utils/format';
+import { seekToFlight } from '../flight/AircraftHistoryPanel';
+import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
+import { SearchResults, type SearchGroup, type SearchOption } from './SearchResults';
 
+/** Low enough to see runways and approach traffic, high enough to see the city around them. */
+const AIRPORT_VIEW_HEIGHT_M = 90_000;
+
+/**
+ * Selects a flight. One outside the loaded hour is reached by moving the clock to its departure.
+ */
+function chooseFlight(result: FlightSearchResult): void {
+  const { flights, selectFlight } = useFlightStore.getState();
+  const { records } = useCatalogStore.getState();
+  const loaded = flights.get(result.icao24);
+  const record = result.recordId
+    ? records.find((candidate) => candidate.id === result.recordId)
+    : loaded ? undefined : flightsOfAirframe(records, result.icao24)[0];
+  const hour = useUiStore.getState().loadedHour;
+  if (record && !(loaded && hour !== null && record.hours.includes(hour))) seekToFlight(record, selectFlight);
+  else selectFlight(result.icao24);
+}
+
+/**
+ * Search over flights, routes and airports, as an ARIA combobox: focus stays in the field and the
+ * arrow keys move through the results. Typing never changes the globe; "Show only" does.
+ */
 export function SearchBar() {
-  const searchQuery = useFilterStore((state) => state.searchQuery);
-  const setFilter = useFilterStore((state) => state.setFilter);
-  const [visible, setVisible] = useState(false);
+  const [query, setQuery] = useState('');
+  /** Set after an airport is chosen: the list then shows its traffic. */
+  const [airport, setAirport] = useState<AirportHit | null>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
 
-  /** Esc clears the query and collapses the results; ArrowDown hands work to the first option. */
-  const handleKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      setFilter({ searchQuery: '' });
-      (event.target as HTMLElement).blur();
-      return;
+  const search = useSearch(query, airport?.icao ?? null);
+  const applied = useFilterStore((state) => state.searchQuery);
+  const setFilter = useFilterStore((state) => state.setFilter);
+  const flights = useFlightStore((state) => state.flights);
+  const traffic = useTraffic();
+  const catalog = useCatalogStore();
+  const units = useSettingsStore((state) => state.settings.units);
+  const onePanel = useOnePanel();
+  const examples = useMemo(
+    () => (open ? exampleQueries(flights, catalog.records, catalog) : []),
+    [open, flights, catalog],
+  );
+
+  const change = (text: string) => {
+    setQuery(text);
+    setAirport(null);
+    setActive(-1);
+    setOpen(true);
+    // An applied text filter belongs to the text that made it.
+    if (applied && text.trim() === '') setFilter({ searchQuery: '' });
+  };
+  const finish = () => {
+    setOpen(false);
+    setActive(-1);
+  };
+
+  const groups: SearchGroup[] = [];
+  const group = (title: string, options: SearchOption[]) => {
+    if (options.length) groups.push({ title, options });
+  };
+  const height = (icao24: string) => {
+    const flight = traffic.find(icao24);
+    if (!flight) return undefined;
+    return flight.onGround ? 'On the ground' : formatAltitude(flight.baroAltitude, units);
+  };
+  const flightOption = (result: FlightSearchResult): SearchOption => ({
+    key: `flight-${result.recordId ?? result.icao24}`,
+    kind: 'flight',
+    title: result.flightNumber,
+    detail: result.airline || undefined,
+    aside: result.route || height(result.icao24),
+    choose: () => {
+      chooseFlight(result);
+      // The card needs the drawer’s place, even when this flight was the selected one already.
+      if (onePanel) useUiStore.getState().setDrawer(null);
+      finish();
+    },
+  });
+
+  if (query.trim().length < 2) {
+    group('Try one of these', examples.map(({ query: example, finds }) => ({
+      key: `example-${example}`,
+      kind: 'hint',
+      title: example,
+      detail: finds,
+      choose: () => change(example),
+    })));
+  } else if (airport) {
+    for (const { title, results } of search.airportGroups) group(title, results.map(flightOption));
+  } else {
+    const flightOptions = search.results.map(flightOption);
+    if (search.total > 1 && !search.isSearching) {
+      flightOptions.push({
+        key: 'show-only',
+        kind: 'filter',
+        title: `Show only these ${search.total.toLocaleString('en-US')} aircraft`,
+        detail: 'Hides the rest until you clear the filter',
+        choose: () => {
+          setFilter({ searchQuery: search.text });
+          finish();
+        },
+      });
     }
-    if (event.key === 'ArrowDown') {
-      const firstOption = document.querySelector<HTMLElement>('[role="listbox"] [role="option"]');
-      if (firstOption) {
-        event.preventDefault();
-        firstOption.focus();
-      }
+    group('Flights', flightOptions);
+    group('Routes', search.routes.map((route: RouteHit) => ({
+      key: `route-${route.dep}-${route.arr}`,
+      kind: 'route',
+      title: route.label,
+      detail: route.cities,
+      aside: route.flights === 1 ? '1 flight' : `${route.flights} flights`,
+      choose: () => change(route.label.replace(' → ', '-')),
+    })));
+    group('Airports', search.airports.map((hit) => ({
+      key: `airport-${hit.icao}`,
+      kind: 'airport',
+      title: hit.code,
+      detail: [hit.name, countryName(hit.country)].filter(Boolean).join(', '),
+      choose: () => {
+        // The opening title would lie over the place, and the camera would leave room for it.
+        useUiStore.getState().setIntroOpen(false);
+        useGlobeApi.getState().api?.flyOver({ longitude: hit.longitude, latitude: hit.latitude, height: AIRPORT_VIEW_HEIGHT_M });
+        setQuery(hit.code);
+        setAirport(hit);
+        setActive(-1);
+      },
+    })));
+    if (search.suggestion) {
+      const { suggestion } = search;
+      group('Did you mean', [{ key: 'suggestion', kind: 'hint', title: suggestion, choose: () => change(suggestion) }]);
+    }
+  }
+  const options = groups.flatMap((entry) => entry.options);
+  const current = active < options.length ? active : -1;
+
+  let status = '';
+  if (query.trim().length > 1 && !search.isSearching) {
+    if (airport && !options.length) status = `No flights to or from ${airport.name} are in this recording.`;
+    else if (!options.length || search.suggestion) status = `Nothing matches “${search.text}”.`;
+    else status = groups.map((entry) => `${entry.title}: ${entry.options.length}`).join('. ');
+  }
+  const empty = query.trim().length > 1 && !search.isSearching && (!options.length || search.suggestion !== null);
+  const expanded = open && (options.length > 0 || empty);
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const last = options.length - 1;
+    const move = (index: number) => {
+      event.preventDefault();
+      if (!expanded) setOpen(true);
+      else if (last >= 0) setActive(index);
+    };
+    if (event.key === 'ArrowDown') move(current >= last ? 0 : current + 1);
+    else if (event.key === 'ArrowUp') move(current <= 0 ? last : current - 1);
+    else if (event.key === 'Home' && current >= 0) move(0);
+    else if (event.key === 'End' && current >= 0) move(last);
+    else if (event.key === 'Enter') {
+      const option = options[Math.max(0, current)];
+      if (!expanded || !option || (search.isSearching && current < 0)) return;
+      event.preventDefault();
+      option.choose();
+    } else if (event.key === 'Escape') {
+      event.stopPropagation();
+      if (expanded) finish();
+      else if (query) change('');
+      else inputRef.current?.blur();
+      if (!expanded) setOpen(false);
     }
   };
 
-  /** React focus events bubble, so the pill stays "focused" while any option has focus —
-   * the 100 ms blur timer will not unmount the listbox out from under keyboard users. */
   return (
     <div
-      className="relative mx-auto w-full max-w-xl"
-      onFocus={() => setVisible(true)}
-      onBlur={() => {
-        window.setTimeout(() => setVisible(false), 100);
+      ref={boxRef}
+      className="relative w-full max-w-md"
+      onBlur={(event) => {
+        if (!boxRef.current?.contains(event.relatedTarget)) finish();
       }}
     >
-      <label className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 shadow-glass backdrop-blur">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="h-5 w-5 flex-none text-slate-400"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-        >
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-
-        <input
-          role="combobox"
-          aria-expanded={visible && searchQuery.length > 1}
-          aria-controls="aeroglobe-search-listbox"
-          aria-autocomplete="list"
-          aria-label="Search flights"
-          value={searchQuery}
-          onKeyDown={handleKeyDown}
-          onChange={(event) => {
-            setFilter({ searchQuery: event.target.value });
-          }}
-          placeholder="Search flights, routes, airports..."
-          className="w-full bg-transparent text-sm text-white outline-none placeholder:text-slate-400"
-        />
-
-        {searchQuery && (
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setFilter({ searchQuery: '' })}
-            className="text-xs text-slate-400 transition hover:text-white"
-          >
-            Clear
-          </button>
+      <div
+        className={cn(
+          'surface flex h-11 items-center rounded-control border border-line/25 pl-3 pr-0.5 transition',
+          'focus-within:border-accent hover:border-line/45 focus-within:hover:border-accent',
         )}
-      </label>
+      >
+        <Icon name="search" className="shrink-0 text-muted" />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-label="Search flights, routes and airports"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={expanded && current >= 0 ? `${listId}-${current}` : undefined}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          placeholder="Search flights, routes, airports"
+          value={query}
+          onChange={(event) => change(event.target.value)}
+          onClick={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-ink focus-visible:outline-none placeholder:text-muted max-md:text-base"
+        />
+        {query ? (
+          <IconButton
+            icon="close"
+            size={18}
+            label="Clear search"
+            className="h-9 w-9"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              change('');
+              inputRef.current?.focus();
+            }}
+          />
+        ) : (
+          <kbd aria-hidden="true" className="mr-2 grid h-6 w-6 place-items-center rounded-[4px] border border-line/30 font-sans text-xs text-muted max-md:hidden">
+            /
+          </kbd>
+        )}
+      </div>
 
-      {visible && <SearchResults query={searchQuery} onSelect={() => setVisible(false)} />}
+      <SearchResults
+        id={listId}
+        shown={expanded}
+        groups={groups}
+        active={current}
+        emptyMessage={empty ? status : null}
+        onHover={setActive}
+      />
+      <p role="status" className="sr-only">{open ? status : ''}</p>
     </div>
   );
 }

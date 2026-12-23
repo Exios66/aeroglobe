@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeTrace } from '../../pipeline/normalize';
 import { generateFixtures } from '../../pipeline/fixtures/generate';
-import { resamplePoints, sedError, simplifyTrack } from '../../pipeline/simplify';
+import { markHours, onTheHour, resamplePoints, sedError, simplifyTrack } from '../../pipeline/simplify';
 import { DEFAULT_SIMPLIFY, type TrackPoint } from '../../pipeline/types';
 
 const pt = (t: number, lat: number, lon: number, altFt: number | null = 10000, ground = false): TrackPoint => ({
@@ -62,6 +62,34 @@ describe('simplifyTrack', () => {
     expect(simplifyTrack([], DEFAULT_SIMPLIFY)).toEqual([]);
     const one = [pt(0, 1, 1)];
     expect(simplifyTrack(one, DEFAULT_SIMPLIFY)).toEqual(one);
+  });
+});
+
+describe('markHours', () => {
+  it('adds a point at every hour passed, the short way across the antimeridian and through north', () => {
+    const track = [{ ...pt(3000, 10, 179.9, 10000), trk: 350, gsKt: 400 }, { ...pt(4200, 12, -179.7, 12000), trk: 20, gsKt: 440 }];
+    const [first, marked, last] = markHours(track);
+    expect([first, last]).toEqual(track);
+    expect(marked).toMatchObject({ t: 3600, lat: 11, altFt: 11000, ground: false, trk: 5, gsKt: 420 });
+    expect(marked.lon).toBeCloseTo(-179.9);
+    expect(markHours([pt(3500, 0, 0, null, true), pt(11000, 0, 0, null, true)]).map((p) => p.t)).toEqual([3500, 3600, 7200, 10800, 11000]);
+  });
+
+  it('leaves a point that is already there, and takes the state before a takeoff or landing', () => {
+    expect(markHours([pt(3590, 0, 0), pt(3600, 0, 0), pt(3610, 0, 0)])).toHaveLength(3);
+    expect(markHours([pt(3598, 0, 0, null, true), pt(3602, 0, 0, 300)])[1]).toMatchObject({ ground: true, altFt: null });
+    expect(markHours([pt(3598, 0, 0, 300), pt(3602, 0, 0, null, true)])[1]).toMatchObject({ ground: false, altFt: 300 });
+  });
+
+  it('has an aircraft stand still between two taxi runs hours apart, but not within one', () => {
+    const taxi = (t: number, gsKt: number) => ({ ...pt(t, 50, 10, null, true), gsKt });
+    expect(markHours([taxi(3500, 18), taxi(18_100, 9)]).map((p) => p.gsKt)).toEqual([18, 0, 0, 0, 0, 0, 9]);
+    expect(markHours([taxi(3590, 18), taxi(3610, 10)])[1].gsKt).toBe(14);
+  });
+
+  it('survives simplification', () => {
+    const straight = Array.from({ length: 500 }, (_, i) => pt(i * 30 + 7, 40, -100 + i * 0.01));
+    expect(simplifyTrack(markHours(straight), DEFAULT_SIMPLIFY, onTheHour).map((p) => p.t)).toEqual([7, 3600, 7200, 10800, 14400, 14977]);
   });
 });
 

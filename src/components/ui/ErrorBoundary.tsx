@@ -2,7 +2,9 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { Component } from 'react';
 
 type ErrorBoundaryProps = PropsWithChildren<{
-  fallback?: ReactNode;
+  fallback: ReactNode;
+  /** A new value tries the children again after an error. */
+  resetKey?: unknown;
 }>;
 
 type ErrorBoundaryState = {
@@ -22,17 +24,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     console.error(error);
   }
 
-  render() {
-    if (this.state.hasError) {
-      return (
-        this.props.fallback ?? (
-          <div className="flex h-full items-center justify-center bg-slate-950 text-sm text-slate-200">
-            Globe failed to load. WebGL may not be supported in this browser.
-          </div>
-        )
-      );
-    }
+  componentDidUpdate({ resetKey }: ErrorBoundaryProps) {
+    if (this.state.hasError && resetKey !== this.props.resetKey) this.setState({ hasError: false });
+  }
 
-    return this.props.children;
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
   }
 }

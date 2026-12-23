@@ -1,0 +1,43 @@
+/*
+ * The scrub track is drawn in SVG; a transparent range input on top supplies the pointer,
+ * keyboard and assistive-technology behaviour. It overhangs the drawing by half a thumb on each
+ * side so the thumb's centre lines up with the playhead at both ends.
+ */
+.scrub-input {
+  --thumb: 24px;
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  left: calc(var(--thumb) / -2);
+  width: calc(100% + var(--thumb));
+  margin: 0;
+  background: transparent;
+  cursor: ew-resize;
+  opacity: 0;
+}
+
+.scrub-input:disabled {
+  cursor: default;
+}
+
+.scrub-input::-webkit-slider-runnable-track {
+  height: 100%;
+}
+
+.scrub-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--thumb);
+  height: 100%;
+}
+
+.scrub-input::-moz-range-thumb {
+  width: var(--thumb);
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.scrub-input:focus-visible ~ .playhead .playhead-grip {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 3px;
+}

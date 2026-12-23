@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useFilterStore } from '../../src/store/filterStore';
 import { useFlightStore } from '../../src/store/flightStore';
-import type { AircraftState, FlightDetail } from '../../src/types/flight';
+import type { AircraftState, Flight, FlightDetail } from '../../src/types/flight';
 
 const DETAIL: FlightDetail = {
   flightNumber: 'DL214', airline: 'Delta Air Lines', airlineIata: 'DL',
@@ -41,6 +41,7 @@ describe('flightStore', () => {
   beforeEach(() => {
     useFlightStore.setState({
       flights: new Map(),
+      fleet: null,
       selectedFlightId: null,
       lastUpdated: null,
     });
@@ -71,6 +72,15 @@ describe('flightStore', () => {
     expect(useFlightStore.getState().flights.get('abc123')?.detail).toBe(replacement);
   });
 
+  it('lets go of the selected aircraft when new data does not have it', () => {
+    useFlightStore.getState().setFlights(SAMPLE_STATES);
+    useFlightStore.getState().selectFlight('abc123');
+    useFlightStore.getState().setFlights([SAMPLE_STATES[0]]);
+    expect(useFlightStore.getState().selectedFlightId).toBe('abc123');
+    useFlightStore.getState().setFlights([SAMPLE_STATES[1]]);
+    expect(useFlightStore.getState().selectedFlightId).toBeNull();
+  });
+
   it('accepts an unknown snapshot time without inventing a current update time', () => {
     useFlightStore.getState().setFlights([], null);
     expect(useFlightStore.getState().lastUpdated).toBeNull();
@@ -86,5 +96,38 @@ describe('flightStore', () => {
     const filtered = useFilterStore.getState().filteredFlights(useFlightStore.getState().flights);
     expect(filtered).toHaveLength(1);
     expect(filtered[0]?.icao24).toBe('abc123');
+  });
+
+  describe('the motion model', () => {
+    const TRACKED: Flight = {
+      ...SAMPLE_STATES[0],
+      track: [
+        { longitude: 0, latitude: 0, altitude: 10_000, timestamp: 1000, speed: 250, heading: 90 },
+        { longitude: 0.2, latitude: 0, altitude: 10_000, timestamp: 1100, speed: 250, heading: 90 },
+      ],
+    };
+    const options = { project: false, horizonS: 3600 };
+
+    it('is rebuilt from the new positions, with every aircraft that has one', () => {
+      useFlightStore.getState().setFlights([TRACKED, SAMPLE_STATES[1], { ...SAMPLE_STATES[1], icao24: 'nowhere', latitude: NaN }]);
+      const first = useFlightStore.getState().fleet!;
+      expect(first.count).toBe(2);
+      expect(first.slotOf('nowhere')).toBe(-1);
+      expect(first.sample('abc123', 1050, options)?.longitude).toBeCloseTo(0.1, 5);
+
+      useFlightStore.getState().setFlights([SAMPLE_STATES[1]]);
+      const second = useFlightStore.getState().fleet!;
+      expect(second).not.toBe(first);
+      expect(second.slotOf('abc123')).toBe(-1);
+    });
+
+    it('is left alone when a detail or a selection arrives, so motion is not interrupted', () => {
+      useFlightStore.getState().setFlights([TRACKED]);
+      const { fleet } = useFlightStore.getState();
+      useFlightStore.getState().setFlightDetail('abc123', DETAIL);
+      useFlightStore.getState().selectFlight('abc123');
+      expect(useFlightStore.getState().fleet).toBe(fleet);
+      expect(useFlightStore.getState().flights.get('abc123')?.detail).toBe(DETAIL);
+    });
   });
 });

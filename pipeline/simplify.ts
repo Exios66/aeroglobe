@@ -1,3 +1,4 @@
+import { headingDelta, normalizeDegrees } from '../src/sim/geodesy';
 import { haversineM, wrapLonDelta } from './geo';
 import type { SimplifyOptions, TrackPoint } from './types';
 
@@ -20,14 +21,50 @@ export function sedError(p: TrackPoint, a: TrackPoint, b: TrackPoint): { horizM:
   return { horizM, vertFt };
 }
 
-/** Step 1: keep first/last, points spaced >= minSpacingS, and ground-state changes. */
-export function resamplePoints(points: TrackPoint[], opts: SimplifyOptions): TrackPoint[] {
+/** The motion model too takes an aircraft on the ground for parked across a longer gap than this. */
+const PARKED_GAP_S = 180;
+
+export function onTheHour(point: TrackPoint): boolean {
+  return point.t % 3600 === 0;
+}
+
+/**
+ * Adds a point at every UTC hour the track passes through without one, interpolated between its
+ * neighbours. Between a point on the ground and one in the air, the earlier one says which it is.
+ * Between two on the ground that lie far apart the aircraft stood still.
+ */
+export function markHours(points: TrackPoint[]): TrackPoint[] {
+  const out = points.slice(0, 1);
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    for (let t = (Math.floor(a.t / 3600) + 1) * 3600; t < b.t; t += 3600) {
+      const f = (t - a.t) / (b.t - a.t);
+      out.push({
+        t,
+        lat: a.lat + f * (b.lat - a.lat),
+        lon: wrapLonDelta(a.lon + f * wrapLonDelta(b.lon - a.lon)),
+        altFt: a.altFt !== null && b.altFt !== null ? a.altFt + f * (b.altFt - a.altFt) : a.altFt,
+        ground: a.ground,
+        gsKt: a.ground && b.ground && b.t - a.t > PARKED_GAP_S ? 0 : a.gsKt + f * (b.gsKt - a.gsKt),
+        trk: normalizeDegrees(a.trk + f * headingDelta(a.trk, b.trk)),
+        cs: a.cs,
+      });
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+type Anchor = (point: TrackPoint) => boolean;
+
+/** Step 1: keep first/last, points spaced >= minSpacingS, ground-state changes, and anchors. */
+export function resamplePoints(points: TrackPoint[], opts: SimplifyOptions, anchor?: Anchor): TrackPoint[] {
   if (points.length <= 2) return points.slice();
   const out: TrackPoint[] = [points[0]!];
   for (let i = 1; i < points.length - 1; i++) {
     const p = points[i]!;
     const last = out[out.length - 1]!;
-    if (p.t - last.t >= opts.minSpacingS || p.ground !== last.ground) out.push(p);
+    if (p.t - last.t >= opts.minSpacingS || p.ground !== last.ground || anchor?.(p)) out.push(p);
   }
   out.push(points[points.length - 1]!);
   return out;
@@ -38,9 +75,10 @@ export function resamplePoints(points: TrackPoint[], opts: SimplifyOptions): Tra
  * and vertical tolerance in feet. minSpacingS is the resampling interval in seconds;
  * error tolerances apply to the resampled points. Keeps the endpoints and both sides
  * of each resampled ground-state transition, returning original point objects in a new array.
+ * Points that satisfy `anchor` are kept as well.
  */
-export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions): TrackPoint[] {
-  const pts = resamplePoints(points, opts);
+export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, anchor?: Anchor): TrackPoint[] {
+  const pts = resamplePoints(points, opts, anchor);
   const n = pts.length;
   if (n <= 2) return pts;
 
@@ -52,6 +90,7 @@ export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions): Trac
       keep[i - 1] = 1;
       keep[i] = 1;
     }
+    if (anchor?.(pts[i]!)) keep[i] = 1;
   }
 
   // Iterative RDP between every pair of consecutive anchors.

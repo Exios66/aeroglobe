@@ -1,4 +1,4 @@
-import { decodeSamples, type HourChunk } from '../../shared/trackCodec';
+import { decodeSamples, type ChunkEntry, type HourChunk, type SamplePoint } from '../../shared/trackCodec';
 import type { Flight, FlightDetail } from '../types/flight';
 
 export interface CatalogDay {
@@ -103,7 +103,18 @@ export function hourCounts(hours: { h: number; aircraft: number }[]): number[] {
   return counts;
 }
 
-/** The requested populated hour, or the latest populated hour when that request is missing or empty. */
+/** The hour with the most aircraft; null when none has any. */
+export function busiestHour(day: CatalogDay): CatalogDay['hours'][number] | null {
+  return day.hours.reduce<CatalogDay['hours'][number] | null>(
+    (best, hour) => (hour.aircraft > (best?.aircraft ?? 0) ? hour : best),
+    null,
+  );
+}
+
+/**
+ * The requested populated hour when there is one. Otherwise the latest, which is the news of a
+ * recorded day; a simulated day has no news, so it opens on its busiest sky.
+ */
 export function selectHour(
   day: CatalogDay,
   requested: number | null | undefined,
@@ -112,7 +123,7 @@ export function selectHour(
     const match = day.hours.find((hour) => hour.h === requested && hour.aircraft > 0);
     if (match) return match;
   }
-  return latestHour(day);
+  return (day.source === 'simulated' ? busiestHour(day) : null) ?? latestHour(day);
 }
 
 /** Returns the hour entry with the greatest index among those with aircraft, or overall if none have; null for no hours. */
@@ -126,21 +137,37 @@ export function latestHour(day: CatalogDay): CatalogDay['hours'][number] | null 
   return best ?? bestAny;
 }
 
+/** An aircraft of one hour, with the index record of the leg it ended that hour on. */
+type ChunkFlight = Flight & { recordId: string | null };
+
 /**
- * Decodes every aircraft's last sample in one hour chunk into an AircraftState. Callsign,
- * registration, and type are carried; ground rows keep a null baroAltitude. Entries whose
- * last sample does not decode to a finite position are skipped.
+ * Decodes one hour chunk into one state per airframe, placed at its last sample. A chunk holds
+ * separate entries for each leg and for time on the ground; they are joined here into one track,
+ * and the last entry in the air gives the callsign and leg. Ground rows keep a null
+ * baroAltitude. Samples without a finite position are skipped.
  */
-export async function fetchChunkStates(base: string, file: string, revision = ''): Promise<Flight[]> {
+export async function fetchChunkStates(base: string, file: string, revision = ''): Promise<ChunkFlight[]> {
   const chunk = await fetchJson<HourChunk>(base, file, revision);
-  const states: Flight[] = [];
+  const airframes = new Map<string, { entry: ChunkEntry; points: SamplePoint[] }[]>();
   for (const entry of chunk.a ?? []) {
-    const points = decodeSamples(entry.p, chunk.t0);
+    const points = decodeSamples(entry.p, chunk.t0).filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon));
     if (points.length === 0) continue;
+    const parts = airframes.get(entry.id);
+    if (parts) parts.push({ entry, points });
+    else airframes.set(entry.id, [{ entry, points }]);
+  }
+
+  const states: ChunkFlight[] = [];
+  for (const parts of airframes.values()) {
+    parts.sort((a, b) => a.points[0].t - b.points[0].t);
+    const { entry } = parts.filter((part) => part.entry.f !== null).at(-1) ?? parts[parts.length - 1];
+    const points = parts.flatMap((part) => part.points)
+      .sort((a, b) => a.t - b.t)
+      .filter((point, index, all) => index === 0 || point.t > all[index - 1].t);
     const p = points[points.length - 1];
-    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
     states.push({
       icao24: entry.id,
+      recordId: entry.f,
       callsign: entry.cs,
       originCountry: '',
       longitude: p.lon,
@@ -150,14 +177,14 @@ export async function fetchChunkStates(base: string, file: string, revision = ''
       trueTrack: p.trk,
       onGround: p.altFt === null,
       lastContact: p.t,
-      track: points
-        .filter((point) => Number.isFinite(point.lon) && Number.isFinite(point.lat))
-        .map((point) => ({
-          longitude: point.lon,
-          latitude: point.lat,
-          altitude: point.altFt === null ? 0 : point.altFt / 3.28084,
-          timestamp: point.t,
-        })),
+      track: points.map((point) => ({
+        longitude: point.lon,
+        latitude: point.lat,
+        altitude: point.altFt === null ? 0 : point.altFt / 3.28084,
+        timestamp: point.t,
+        speed: point.gsKt * 0.514444,
+        heading: point.trk,
+      })),
     });
   }
   return states;
@@ -166,39 +193,55 @@ export async function fetchChunkStates(base: string, file: string, revision = ''
 /** Fetches the per-day flights index. */
 export async function fetchFlightsIndex(base: string, file: string, revision = ''): Promise<FlightRecord[]> {
   const body = await fetchJson<{ v: number; flights: FlightRecord[] }>(base, file, revision);
-  return body.flights ?? [];
+  return Array.isArray(body.flights) ? body.flights : [];
 }
 
-function statValue(value: string | number | null | undefined, fallback: string): string {
-  return value === null || value === undefined || value === '' ? fallback : String(value);
+/** Reference rows only add names, so a missing or damaged file must not keep the aircraft away. */
+async function fetchRows<T>(base: string, file: string, revision: string): Promise<T[]> {
+  const rows = await fetchJson<T[]>(base, file, revision).catch(() => []);
+  return Array.isArray(rows) ? rows : [];
 }
 
-/** Builds the FlightCard detail for one indexed flight, resolving airports and the airline from the reference rows. */
+/** Shorter than any scheduled hop: two airports this close are one aircraft passing both. */
+const MIN_JOURNEY_KM = 30;
+
+/**
+ * The airports a record really connects. The index names the nearest airport to each end of a
+ * recording, so an aircraft seen for thirty seconds on approach appears to fly from its
+ * destination to its destination. Those come back as `near` and never as a route.
+ */
+export function recordedRoute(record: FlightRecord): { dep: string | null; arr: string | null; near: string | null } {
+  const { dep, arr } = record;
+  if (record.km >= MIN_JOURNEY_KM) return { dep: dep.ap, arr: arr.ap, near: null };
+  return { dep: null, arr: null, near: (dep.conf === 'ground' ? dep.ap : null) ?? arr.ap ?? dep.ap };
+}
+
+/** Builds the detail for one indexed flight, resolving airports and the airline from the reference rows. */
 export function buildFlightDetail(
   record: FlightRecord,
-  day: CatalogDay,
   airports: Map<string, AirportRow>,
   airlines: Map<string, AirlineRow>,
 ): FlightDetail {
-  const dep = record.dep.ap ? airports.get(record.dep.ap) : undefined;
-  const arr = record.arr.ap ? airports.get(record.arr.ap) : undefined;
-  const prefix = record.cs?.slice(0, 3) ?? '';
+  const route = recordedRoute(record);
+  const dep = route.dep ? airports.get(route.dep) : undefined;
+  const arr = route.arr ? airports.get(route.arr) : undefined;
+  const near = route.near ? airports.get(route.near) : undefined;
   const airline = record.al ? airlines.get(record.al) : undefined;
-  const flightNumber = record.cs?.trim() || (airline?.[1] && prefix ? `${airline[1]}${record.cs?.slice(3)}` : '');
   return {
-    flightNumber: statValue(flightNumber, record.icao24.toUpperCase()),
-    airline: airline?.[2] ?? 'Unknown airline',
-    airlineIata: airline?.[1] ?? prefix,
-    originIata: dep?.[1] ?? record.dep.ap ?? '—',
-    originCity: dep?.[3] ?? 'Unknown',
-    originIcao: record.dep.ap ?? undefined,
+    flightNumber: record.cs?.trim() || record.icao24.toUpperCase(),
+    airline: airline?.[2] ?? '',
+    airlineIata: airline?.[1] ?? '',
+    originIata: dep?.[1] ?? route.dep ?? '',
+    originCity: dep?.[3] ?? '',
+    originIcao: route.dep ?? undefined,
     originCoordinates: dep ? [dep[6], dep[5]] : undefined,
     originTz: dep?.[8] ?? undefined,
-    destinationIata: arr?.[1] ?? record.arr.ap ?? '—',
-    destinationCity: arr?.[3] ?? 'Unknown',
-    destinationIcao: record.arr.ap ?? undefined,
+    destinationIata: arr?.[1] ?? route.arr ?? '',
+    destinationCity: arr?.[3] ?? '',
+    destinationIcao: route.arr ?? undefined,
     destinationCoordinates: arr ? [arr[6], arr[5]] : undefined,
     destinationTz: arr?.[8] ?? undefined,
+    nearAirport: near ? { icao: near[0], iata: near[1], name: near[2], city: near[3] } : undefined,
     departureTime: new Date(record.dep.t * 1000).toISOString(),
     arrivalTime: new Date(record.arr.t * 1000).toISOString(),
     status: 'active',
@@ -215,9 +258,9 @@ export function buildFlightDetail(
 /**
  * Loads one day's aircraft with real details attached: the requested populated hour, or the newest
  * one, plus the day's flights index and the airport and airline references. Flights without an
- * index entry keep their snapshot data and a placeholder route.
+ * index entry keep their recorded data and have no detail.
  *
- * A failing hour chunk does not fail the whole load: the next populated hour is tried, and the
+ * A failing hour chunk does not fail the whole load: the nearest populated hour is tried, and the
  * failed hours come back in `unavailableHours` so the timeline can mark them as unavailable
  * (spec §7 — never fabricate positions for a missing hour).
  */
@@ -241,22 +284,25 @@ export async function loadLatestStates(
   const selected = day ? selectHour(day, requestedHour) : null;
   if (!day || !selected) throw new Error('the data catalog has no hours to load');
 
-  // Try the selected hour first, then every other populated hour, newest first.
+  // Try the selected hour first, then every other populated hour, nearest first.
+  const byDistance = (a: { h: number }, b: { h: number }) => (
+    Math.abs(a.h - selected.h) - Math.abs(b.h - selected.h) || b.h - a.h
+  );
   const populated = day.hours.filter((candidate) => candidate.aircraft > 0);
   const candidates = [
     selected,
-    ...populated.filter((candidate) => candidate.h !== selected.h).sort((a, b) => b.h - a.h),
-    latestHour(day) !== null ? day.hours.filter((h) => !populated.includes(h)).sort((a, b) => b.h - a.h) : [],
+    ...populated.filter((candidate) => candidate.h !== selected.h).sort(byDistance),
+    latestHour(day) !== null ? day.hours.filter((h) => !populated.includes(h)).sort(byDistance) : [],
   ].flat();
 
   const [records, airportRows, airlineRows] = await Promise.all([
     fetchFlightsIndex(base, day.flightsFile, catalog.generatedAt).catch(() => [] as FlightRecord[]),
-    fetchJson<AirportRow[]>(base, catalog.airportsFile, catalog.generatedAt).catch(() => [] as AirportRow[]),
-    fetchJson<AirlineRow[]>(base, catalog.airlinesFile, catalog.generatedAt).catch(() => [] as AirlineRow[]),
+    fetchRows<AirportRow>(base, catalog.airportsFile, catalog.generatedAt),
+    fetchRows<AirlineRow>(base, catalog.airlinesFile, catalog.generatedAt),
   ]);
 
   const unavailableHours: number[] = [];
-  let states: Flight[] | null = null;
+  let states: ChunkFlight[] | null = null;
   let hour: CatalogDay['hours'][number] | null = null;
   for (const candidate of candidates) {
     if (unavailableHours.includes(candidate.h)) continue;
@@ -274,11 +320,23 @@ export async function loadLatestStates(
 
   const airports = new Map(airportRows.map((row) => [row[0], row]));
   const airlines = new Map(airlineRows.map((row) => [row[0], row]));
-  const byIcao = new Map(records.map((record) => [record.icao24, record]));
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const byAirframe = new Map<string, FlightRecord[]>();
+  for (const record of [...records].sort((a, b) => a.dep.t - b.dep.t)) {
+    const legs = byAirframe.get(record.icao24);
+    if (legs) legs.push(record);
+    else byAirframe.set(record.icao24, [record]);
+  }
 
-  const enriched: Flight[] = states.map((state) => {
-    const record = byIcao.get(state.icao24);
-    return record ? { ...state, detail: buildFlightDetail(record, day, airports, airlines) } : state;
+  const enriched: Flight[] = states.map(({ recordId, ...state }) => {
+    // One that stood all hour has the leg that brought it there, or the first of its day.
+    const legs = byAirframe.get(state.icao24) ?? [];
+    const record = (recordId ? byId.get(recordId) : undefined)
+      ?? legs.filter(({ dep }) => dep.t <= state.lastContact).at(-1)
+      ?? legs[0];
+    return record
+      ? { ...state, callsign: record.cs ?? state.callsign, detail: buildFlightDetail(record, airports, airlines) }
+      : state;
   });
   return {
     states: enriched,

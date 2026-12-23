@@ -15,8 +15,10 @@ export interface AircraftState {
 
 export interface FlightDetail {
   flightNumber: string;
+  /** Empty when the operator is not in the reference data. */
   airline: string;
   airlineIata: string;
+  /** Empty when the airport was not observed; the same goes for the city and the destination. */
   originIata: string;
   originCity: string;
   /** Origin airport ICAO, when known. */
@@ -31,7 +33,11 @@ export interface FlightDetail {
   destinationCoordinates?: [number, number];
   /** IANA time-zone of the destination airport, when known. */
   destinationTz?: string;
+  /** The airport beside an aircraft whose recording is too short to be a journey. */
+  nearAirport?: { icao: string; iata: string | null; name: string; city: string };
+  /** When the flight left; the first observation when the origin is unknown. */
   departureTime: string;
+  /** When the flight arrived; the last observation when the destination is unknown. */
   arrivalTime: string;
   status: FlightStatus;
   aircraftType: string;
@@ -52,13 +58,21 @@ export interface FlightTrackPoint {
   latitude: number;
   altitude: number;
   timestamp: number;
+  /** Reported ground speed, m/s. */
+  speed?: number;
+  /** Reported track over the ground, degrees. */
+  heading?: number;
 }
 
 export interface FlightSearchResult {
   icao24: string;
   callsign: string | null;
+  /** Operator name, or empty when unknown. */
   airline: string;
   flightNumber: string;
+  /** "ORD → DEN", or empty when either end is unknown. */
   route: string;
   status: FlightStatus;
+  /** Index record of a flight outside the loaded hour, so choosing it can go to its departure. */
+  recordId?: string;
 }

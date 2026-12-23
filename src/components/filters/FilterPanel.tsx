@@ -1,127 +1,148 @@
-import { useMemo } from 'react';
-import { useFlightStore, useFilterStore, useUiStore } from '../../store';
-import { usePanelInert } from '../../hooks/usePanelInert';
-import { AirlineFilter } from './AirlineFilter';
-import { AltitudeFilter } from './AltitudeFilter';
-import { RegionFilter } from './RegionFilter';
-import { StatusFilter } from './StatusFilter';
-import { cn } from '../../utils/cn';
+import { useTraffic } from '../../hooks/useTraffic';
+import { PHASE_LABELS, type FlightPhase } from '../../sim/phase';
+import { useCatalogStore, useFilterStore, useSettingsStore } from '../../store';
+import { activeFilterCount } from '../../store/filterStore';
+import { ALTITUDE_MAX_FT } from '../../theme/altitude';
+import type { RegionCode } from '../../types/filters';
+import { DEFAULT_ALTITUDE_RANGE, REGION_LABELS, STATUS_OPTIONS } from '../../utils/constants';
+import { formatFlightCount } from '../../utils/format';
+import { Button } from '../ui/Button';
+import { Drawer, focusDrawerHeading } from '../ui/Drawer';
+import { Icon } from '../ui/Icon';
+import { AltitudeFilter, describeAltitudeRange } from './AltitudeFilter';
+import { FacetList } from './FacetList';
+import { OperatorFilter } from './OperatorFilter';
 
-function toggleValue(items: string[], value: string): string[] {
-  return items.includes(value) ? items.filter((item) => item !== value) : [...items, value];
-}
+const PHASES: FlightPhase[] = ['climb', 'cruise', 'descent', 'ground'];
+const MAX_TYPES = 12;
 
-/** Renders controls that update the shared filter store, deriving airline and aircraft-type options from stored flights. */
+const without = <T,>(items: T[], item: T) => items.filter((other) => other !== item);
+const sum = (counts: Map<unknown, number>) => Array.from(counts.values()).reduce((total, count) => total + count, 0);
+
+/** The Filters drawer. Every number is the aircraft a choice would leave on the globe. */
 export function FilterPanel() {
-  const flightMap = useFlightStore((state) => state.flights);
-  const flights = useMemo(() => Array.from(flightMap.values()), [flightMap]);
-  const filterPanelOpen = useUiStore((state) => state.filterPanelOpen);  const setFilterPanelOpen = useUiStore((state) => state.setFilterPanelOpen);
-  const airlines = useFilterStore((state) => state.airlines);
-  const altitudeRange = useFilterStore((state) => state.altitudeRange);
-  const aircraftTypes = useFilterStore((state) => state.aircraftTypes);
-  const regions = useFilterStore((state) => state.regions);
-  const statuses = useFilterStore((state) => state.statuses);
-  const setFilter = useFilterStore((state) => state.setFilter);
-  const resetFilters = useFilterStore((state) => state.resetFilters);
-  const inertAsideRef = usePanelInert<HTMLElement>(!filterPanelOpen);
+  const filters = useFilterStore();
+  const { setFilter, resetFilters } = filters;
+  const airlines = useCatalogStore((state) => state.airlines);
+  const units = useSettingsStore((state) => state.settings.units);
+  const { flights, total, counts } = useTraffic();
+  const active = activeFilterCount(filters);
 
-  const airlineOptions = Array.from(
-    new Set(
-      flights
-        .map((flight) => flight.detail?.airlineIata || flight.callsign?.slice(0, 3)?.trim() || null)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  )
-    .sort()
-    .slice(0, 12);
+  const [low, high] = filters.altitudeRange;
+  const chips = [
+    ...(filters.searchQuery.trim()
+      ? [{ key: 'text', label: `“${filters.searchQuery.trim()}”`, clear: () => setFilter({ searchQuery: '' }) }]
+      : []),
+    ...(low > 0 || high < ALTITUDE_MAX_FT
+      ? [{ key: 'altitude', label: describeAltitudeRange(filters.altitudeRange, units), clear: () => setFilter({ altitudeRange: DEFAULT_ALTITUDE_RANGE }) }]
+      : []),
+    ...filters.phases.map((phase) => ({
+      key: phase, label: PHASE_LABELS[phase], clear: () => setFilter({ phases: without(filters.phases, phase) }),
+    })),
+    ...filters.regions.map((region) => ({
+      key: region, label: REGION_LABELS[region], clear: () => setFilter({ regions: without(filters.regions, region) }),
+    })),
+    ...filters.airlines.map((code) => ({
+      key: code, label: airlines.get(code)?.[2] ?? code, clear: () => setFilter({ airlines: without(filters.airlines, code) }),
+    })),
+    ...filters.aircraftTypes.map((type) => ({
+      key: type, label: type, clear: () => setFilter({ aircraftTypes: without(filters.aircraftTypes, type) }),
+    })),
+    ...filters.statuses.map((status) => ({
+      key: status,
+      label: STATUS_OPTIONS.find((option) => option.value === status)?.label ?? status,
+      clear: () => setFilter({ statuses: without(filters.statuses, status) }),
+    })),
+  ];
 
-  const aircraftTypeOptions = Array.from(
-    new Set(
-      flights
-        .map((flight) => flight.detail?.aircraftType)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  )
-    .sort()
-    .slice(0, 10);
+  // Everything a group could count: aircraft that pass all the other groups.
+  const everyPhase = sum(counts.phases);
+  const outsideRegions = filters.regions.length ? 0 : everyPhase - sum(counts.regions);
+  const withoutOperator = filters.airlines.length ? 0 : everyPhase - sum(counts.operators);
+  const types = [...new Set([...counts.types.keys(), ...filters.aircraftTypes])]
+    .map((type) => ({ value: type, label: type, count: counts.types.get(type) ?? 0 }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  // Recorded days mark every flight as in progress; one value is not a choice.
+  const showStatus = counts.statuses.size > 1 || filters.statuses.length > 0;
 
   return (
-    <aside
-      ref={inertAsideRef}
-      aria-label="Filters"
-      className={cn(
-        'absolute left-4 top-20 z-40 flex max-h-[min(40rem,calc(100dvh-6rem))] w-80 flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-950/85 p-4 shadow-glass backdrop-blur transition',
-        'max-md:inset-x-3 max-md:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-md:top-44 max-md:h-auto max-md:w-auto max-md:max-h-none',
-        filterPanelOpen ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-[120%] opacity-0',
-      )}
+    <Drawer
+      id="filters"
+      title="Filters"
+      summary={active
+        ? `${flights.length.toLocaleString('en-US')} of ${formatFlightCount(total)} shown`
+        : `All ${formatFlightCount(total)} shown`}
     >
-      <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
-        <div>
-          <div className="text-sm font-semibold text-white">Filters</div>
-          <div className="text-xs text-slate-400">Refine the live traffic view.</div>
+      {chips.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center gap-1.5">
+          {chips.map(({ key, label, clear }) => (
+            <button
+              key={key}
+              type="button"
+              aria-label={`Remove filter: ${label}`}
+              onClick={() => {
+                clear();
+                focusDrawerHeading('filters');
+              }}
+              className="flex min-h-8 max-w-full items-center gap-1 rounded-control bg-accent/15 pl-2.5 pr-1.5 text-[0.8125rem] transition hover:bg-accent/25"
+            >
+              <span className="truncate">{label}</span>
+              <Icon name="close" size={14} className="shrink-0" />
+            </button>
+          ))}
+          <Button variant="plain" className="min-h-8 px-2 text-ink underline decoration-line/40 underline-offset-4" onClick={() => {
+            resetFilters();
+            focusDrawerHeading('filters');
+          }}>
+            Clear all
+          </Button>
         </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-300 transition hover:text-white"
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterPanelOpen(false)}
-            className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-300 transition hover:text-white"
-          >
-            Hide
-          </button>
-        </div>
-      </div>
+      )}
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
       <AltitudeFilter
-        range={altitudeRange}
+        range={filters.altitudeRange}
+        counts={counts.altitude}
         onChange={(altitudeRange) => setFilter({ altitudeRange })}
       />
-      <RegionFilter selected={regions} onChange={(regions) => setFilter({ regions })} />
-      <StatusFilter selected={statuses} onChange={(statuses) => setFilter({ statuses })} />
-      <AirlineFilter
-        airlines={airlineOptions}
-        selected={airlines}
-        onChange={(airlines) => setFilter({ airlines })}
+      <FacetList
+        title="Flight phase"
+        options={PHASES.map((phase) => ({ value: phase, label: PHASE_LABELS[phase], count: counts.phases.get(phase) ?? 0 }))}
+        selected={filters.phases}
+        onChange={(phases) => setFilter({ phases })}
       />
-
-      <section>
-        <div className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Aircraft Type
-        </div>
-        <div className="flex max-h-28 flex-wrap gap-2 overflow-y-auto pr-1">
-          {aircraftTypeOptions.length === 0 && (
-            <div className="text-xs text-slate-500">Aircraft types appear as detail data loads.</div>
-          )}
-          {aircraftTypeOptions.map((aircraftType) => {
-            const active = aircraftTypes.includes(aircraftType);
-            return (
-              <button
-                key={aircraftType}
-                type="button"
-                onClick={() =>
-                  setFilter({ aircraftTypes: toggleValue(aircraftTypes, aircraftType) })
-                }
-                className={cn(
-                  'rounded-full border px-3 py-1 text-xs transition',
-                  active
-                    ? 'border-fuchsia-400 bg-fuchsia-400/10 text-fuchsia-200'
-                    : 'border-white/10 text-slate-300 hover:text-white',
-                )}
-              >
-                {aircraftType}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-      </div>
-    </aside>
+      <FacetList
+        title="Region"
+        options={(Object.keys(REGION_LABELS) as RegionCode[])
+          .map((region) => ({ value: region, label: REGION_LABELS[region], count: counts.regions.get(region) ?? 0 }))}
+        selected={filters.regions}
+        onChange={(regions) => setFilter({ regions })}
+        note={outsideRegions > 0 && `${outsideRegions.toLocaleString('en-US')} aircraft are over open ocean, outside every region.`}
+      />
+      <OperatorFilter
+        counts={counts.operators}
+        airlines={airlines}
+        selected={filters.airlines}
+        onChange={(codes) => setFilter({ airlines: codes })}
+        withoutOperator={withoutOperator}
+      />
+      {types.length > 0 && (
+        <FacetList
+          title="Aircraft type"
+          options={types.slice(0, MAX_TYPES)}
+          selected={filters.aircraftTypes}
+          onChange={(aircraftTypes) => setFilter({ aircraftTypes })}
+        />
+      )}
+      {showStatus && (
+        <FacetList
+          title="Status"
+          options={STATUS_OPTIONS
+            .map(({ value, label }) => ({ value, label, count: counts.statuses.get(value) ?? 0 }))
+            .filter(({ value, count }) => count > 0 || filters.statuses.includes(value))}
+          selected={filters.statuses}
+          onChange={(statuses) => setFilter({ statuses })}
+        />
+      )}
+    </Drawer>
   );
 }

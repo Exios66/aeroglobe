@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildAirports, type AirportRow } from '../ref';
+import { mulberry32 } from '../random';
 import type { ReadsbTrace } from '../readsb';
 
 export const FIXTURE_DATE = '2026-10-12';
@@ -11,18 +12,6 @@ const rad = Math.PI / 180;
 
 /** Seconds since midnight UTC of FIXTURE_DATE for a clock time. */
 const at = (h: number, m = 0, s = 0) => DAY0 + h * 3600 + m * 60 + s;
-
-/** Returns a deterministic pseudo-random generator seeded as an unsigned 32-bit integer, yielding values in [0, 1). */
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
 const norm360 = (x: number) => ((x % 360) + 360) % 360;

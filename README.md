@@ -1,77 +1,96 @@
 # AeroGlobe
 
-AeroGlobe is a browser-based 3D flight tracking experience built with `React`, `TypeScript`, `CesiumJS`, `Zustand`, and an `Express` API proxy. It renders a live globe, tracks active commercial aircraft, supports search and multi-axis filtering, and provides route-focused detail panels with historical playback controls.
+Recorded air traffic on a 3D Earth, lit by the Sun as it was at that moment. Pick an aircraft to follow it, or let a motion model carry the whole sky forward an hour.
 
-**Live site:** https://exios66.github.io/aeroglobe/
+**[Open AeroGlobe](https://exios66.github.io/aeroglobe/)**
 
-<details>
-<summary>Screenshots</summary>
+![Thousands of aircraft over the Americas and Europe at dusk, coloured by altitude](docs/screenshots/globe.jpg)
 
-![Corrected phone view with the globe visible and controls in one row](docs/screenshots/mobile-globe.png)
+| | |
+| --- | --- |
+| ![An aircraft seen from behind at 40,000 ft, with its instruments beside it](docs/screenshots/chase.jpg) | ![A simulated flight from Copenhagen to Stockholm with its altitude profile](docs/screenshots/flight.jpg) |
+| ![The same globe in the day theme](docs/screenshots/day.jpg) | ![Northern Europe at night, with city lights and aircraft](docs/screenshots/europe.jpg) |
 
-![Worldwide traffic with aircraft icons on the globe](docs/screenshots/globe-traffic.png)
+## What it does
 
-![Selected flight path, plane icon, and recorded playback](docs/screenshots/flight-path.png)
+- **Shows a whole recording at once**, more than 11,000 aircraft in the current one, each drawn as a point of light far away and as a lit airframe close up. Colour is altitude, from amber near the ground to pale blue at cruise.
+- **Keeps recorded, projected and simulated apart.** The public recording covers about half a minute, so AeroGlobe projects the traffic onward for an hour. Projected motion says so in words, is dashed where it is drawn, and fades as it becomes less certain. The sample day is simulated and says so everywhere.
+- **Lights the globe correctly.** Day, night, twilight and city lights follow the Sun's position at the time on the clock.
+- **Follows a flight.** Orbit it or fly behind it, with heading, bank, altitude, speed, Mach, outside temperature and the height of the Sun beside it.
+- **Finds things.** Search by callsign, airline, airport or route, such as `ORD-DEN` or `jfk to lhr`. Filter by altitude, phase, region and airline.
+- **Takes you on a tour** of views worked out from the loaded data.
+- **Keeps a personal logbook** in your browser, with arcs on the globe, totals, and JSON and CSV import and export. Nothing is uploaded.
+- **Adapts.** Night and day themes, phone and desktop layouts, keyboard use, reduced motion, three levels of drawing quality, and links that reopen the same view.
 
-</details>
+Press `/` to search and the space bar to play or pause. With the globe in focus, the arrow keys turn it, and plus and minus zoom.
 
-## Features
+## How it works
 
-- **3D globe flight tracking** — CesiumJS viewer with dark/light skins, altitude-tiered aircraft icons, click-to-select, and recorded-track playback (play/pause, 1×–300× speed, follow-plane).
-- **Historical data pipeline** — adsb.lol day builds published as static JSON: hourly track chunks with a size budget, a per-day flights index, and airport/airline reference files (see [Historical data](#historical-data)).
-- **Route-pair search** — type `ORD-DEN`, `jfk to lhr`, or `AAA→BBB` to match flights in the loaded day's index; callsign, registration, aircraft type, and airline prefix search round it out. Selecting an index-only result seeks straight into its departure hour.
-- **Aircraft history panel** — every indexed flight of the selected airframe; choosing one seeks the clock into that leg's departure time.
-- **FlightCard in UTC and airport-local time** — departures and arrivals show the recorded UTC time plus wall-clock time in each airport's zone, degrading honestly when a zone is unknown.
-- **Time-zone overlay** — toggle it from the TopBar: simplified drape zones with boundary outlines, a hover chip with the zone's local time, and white gate marks where the selected route crosses a time-zone boundary (the camera gently frames the route when it does).
-- **Personal logbook (local-first)** — a TopBar dialog backed by IndexedDB: log any flight from its card, see arcs and stats (flights, distance, hours, airports, countries, longest), and export/import JSON and CSV. Nothing leaves the browser.
-- **Resilience** — a bad hourly chunk falls back to the other populated hours (marked unavailable in the histogram), the catalog failure banner has a Retry button, and the live API validates `bbox` (400 on malformed input).
-- **Accessibility** — closed side panels are `inert`, the search is an ARIA combobox with keyboard support, FlightCard is an Esc-closable dialog with focus management, and `prefers-reduced-motion` is honored.
+```
+OpenSky snapshot ─┐
+adsb.lol archive ─┼─► pipeline/ ─► static JSON ─► motion model ─► one instanced draw ─► globe
+simulated day   ──┘   segment,     hourly chunks,   src/sim/        per kind of aircraft
+                      simplify     flight index                     src/globe/fleet/
+```
 
-## Feature history
+- **Motion** (`src/sim/`). Recorded points are joined by cubic Hermite curves, so aircraft turn instead of snapping. Speed and heading are the reported ones, and bank angle comes from the curve's sideways acceleration. Past the last observation, an aircraft follows a great circle while its turn and climb rates decay.
+- **Drawing** (`src/globe/`). The fleet is drawn by custom instanced WebGL commands inside CesiumJS rather than as Cesium entities. Sizes, crowding and picking are worked out on the CPU so that what you see is what you can click. A paused globe draws nothing.
+- **Hosting.** The public site is static files. Imagery, coastlines, time zones and fonts are bundled, so the globe works without a map server or an API key. Network imagery only sharpens it.
 
-See [CHANGELOG.md](CHANGELOG.md) for the running change log.
+| Layer | Technology |
+| --- | --- |
+| Interface | React 18, TypeScript, Tailwind CSS, Zustand |
+| Globe | CesiumJS with custom WebGL primitives and shaders |
+| Data | Node.js pipeline to static JSON; OpenSky, adsb.lol, or simulated |
+| Optional API | Express, for current traffic during development |
+| Tests | Vitest and Testing Library |
 
-## Deploying
+The design is described in [the redesign notes](docs/superpowers/specs/2026-12-22-portfolio-redesign-design.md), and changes are listed in the [changelog](CHANGELOG.md).
 
-The production site is https://exios66.github.io/aeroglobe/. Publish it by building with `VITE_BASE=/aeroglobe/` and committing the contents of `dist/` onto the `gh-pages` branch. GitHub Pages serves that branch from `/`. `npm run build:check` confirms the Cesium assets and aircraft trails before the branch is updated.
+## Run it
 
-Every `npm run build` first prepares a fresh `public/data/` directory with three current OpenSky observations taken 15 seconds apart, providing real sampled flight trails. If the request fails, takes more than 90 seconds, or contains no usable trails, the build uses labeled sample data. A production build therefore works without an API server or credentials. It also includes a labeled sample day for exploring longer historical paths; current OpenSky observations remain the default when available. To build entirely offline:
+You need Node.js 22.12 or newer and a browser with WebGL.
 
 ```bash
-DATA_SOURCE=fixtures npm run build
+npm install
+DATA_SOURCE=sample npm run build     # prepares the simulated day; needs no network
+npm run dev                          # http://localhost:5173
+```
+
+No key or account is needed. To use a real recording, run `npm run build` without `DATA_SOURCE`: it asks OpenSky for a new snapshot and keeps the previous one if OpenSky cannot be reached.
+
+| `DATA_SOURCE` | What the build contains |
+| --- | --- |
+| `snapshot` (default) | A new OpenSky snapshot and the simulated day |
+| `sample` | The simulated day and the snapshot already in `public/data/` |
+| `fixtures` (default in CI) | The simulated day alone, always the same. It removes any recording from `public/data/` |
+
+`npm run dev:all` also starts the Express API and shows current traffic from it instead of the prepared data. If OpenSky does not answer, the API returns made-up aircraft and labels them as such. Optional settings and keys are described in [`.env.example`](.env.example).
+
+### Checks
+
+```bash
+npm run lint
+npm test
+DATA_SOURCE=sample npm run build
 npm run build:check
 ```
 
-For local verification of the Pages path:
+`build:check` confirms that every file the page names exists, that the data has aircraft that move, and that the fonts, imagery and link preview are in place.
+
+## Deploy
+
+The site is the `gh-pages` branch, served from its root:
 
 ```bash
-DATA_SOURCE=fixtures VITE_BASE=/aeroglobe/ npm run build
+DATA_SOURCE=sample VITE_BASE=/aeroglobe/ npm run build
 VITE_BASE=/aeroglobe/ npm run build:check
-npm run preview
-# Open http://localhost:4173/aeroglobe/
+# Commit the contents of dist/ to gh-pages.
 ```
 
-GitHub Pages is the public site. Automatic Vercel deployments are disabled: the latest Vercel production deployment is behind Vercel SSO, so it is not a public copy of this app. `VITE_CESIUM_ION_TOKEN` is optional; without it the globe uses OpenStreetMap imagery.
+This republishes the recording in `public/data/`, which git does not track. On a fresh clone, or after a `fixtures` build, first copy `data/` from the `gh-pages` branch to `public/data/`. Leave out `DATA_SOURCE` to take a new recording instead. Before publishing, check that `build:check` says the page opens on a day marked `(opensky)`, not `(simulated)`.
 
-Use **Timeline** to choose a saved dataset day. Select a plane and choose **Replay track** to move along its recorded positions; **Follow plane** keeps the camera with it. OpenSky snapshots contain only the observations collected during that build. The labeled sample day demonstrates longer paths. History loads on demand and uses a bounded cache with duplicate requests shared.
-
-The data directory defaults to `data/` under the app base. Set `VITE_DATA_BASE_URL` at build time to use a separately published data directory. Snapshot and sample datasets show their source and observation time in the UI. Vercel caches content-hashed JavaScript/CSS for one year and revalidates mutable HTML, data, and Cesium files; GitHub Pages controls its own HTTP cache headers.
-
-For frontend-only development, prepare data before starting Vite:
-
-```bash
-# Three observations with real flown trail segments into public/data/
-npm run data:snapshot -- --count 3 --interval 15
-npm run dev
-
-# Several snapshots spaced out, for short flown trails
-npx tsx pipeline/cli.ts snapshot --count 6 --interval 120
-
-# Offline deterministic sample data
-npm run data:fixture
-```
-
-The snapshot writer feeds OpenSky state vectors into the same pipeline as adsb.lol days (`pipeline/sources/opensky.ts` → `normalize` → `segment` → `chunk` → `catalog`), so the file format is identical. Data is attributed per the catalog. OpenSky access is rate-limited; an unavailable feed falls back to sample data during builds.
+Automatic Vercel deployments are switched off. `VITE_DATA_BASE_URL`, read at build time, points the app at data published elsewhere.
 
 ## Historical data
 
@@ -92,111 +111,18 @@ A full global day needs about 10 GB of free disk and about 6 GB of RAM. The `dat
 - Each publish re-uploads the whole window, since the branch is replaced by a single commit.
 - `VITE_DATA_BASE_URL` is read at build time, so changing it in Vercel needs a redeploy.
 
-An optional `GITHUB_TOKEN` raises GitHub API rate limits. Attribution: "© adsb.lol contributors, ODbL". To develop without network access, run `npm run data:fixture`.
+An optional `GITHUB_TOKEN` raises GitHub API rate limits. Attribution: "© adsb.lol contributors, ODbL".
 
-## Tech Stack
+## Data and credits
 
-| Layer | Technology |
-| --- | --- |
-| Frontend | React 18, TypeScript, Vite 7, Tailwind CSS |
-| Globe | CesiumJS |
-| State | Zustand, React Query |
-| Backend | Node.js, Express |
-| Data | OpenSky Network snapshots (`data:snapshot`), adsb.lol historical days, generated fixtures |
-| Testing | Vitest, Testing Library |
-| CI | GitHub workflow (lint, typecheck, test, build) |
-| Hosting | GitHub Pages; optional Vercel |
+- Flight data: [The OpenSky Network](https://opensky-network.org), CC BY-NC 4.0; adsb.lol contributors, ODbL.
+- Airport and airline names: [OurAirports](https://ourairports.com), public domain, and [OpenFlights](https://openflights.org), ODbL. Details are in [`pipeline/inputs/SOURCES.md`](pipeline/inputs/SOURCES.md).
+- Imagery: NASA Earth Observatory. Coastlines and borders: Natural Earth. Details are in [`public/textures/SOURCES.md`](public/textures/SOURCES.md).
+- Time zones and optional street tiles: © OpenStreetMap contributors, ODbL.
+- Typefaces: B612 and Archivo, SIL Open Font License.
 
-## Prerequisites
-
-- `Node.js` 22.12+
-- `npm` 10+
-- A WebGL-capable browser
-- Optional API credentials:
-  - Cesium Ion token
-  - OpenSky username/password for historical playback
-  - AviationStack key for richer route detail
-
-## Environment Variables
-
-Copy `.env.example` to `.env.local` (read by both Vite and the server, falling back to `.env`) and provide values as needed:
-
-```bash
-cp .env.example .env.local
-```
-
-## Local Setup
-
-```bash
-npm install
-npm run dev:all
-```
-
-Services:
-
-- Frontend: `http://localhost:5173`
-- Backend: `http://localhost:3001`
-
-## Scripts
-
-- `npm run dev` starts the Vite frontend
-- `npm run server` starts the Express API
-- `npm run dev:all` runs both services together
-- `npm run lint` checks TypeScript and React source
-- `npm test` runs unit and component tests
-- `npm run build` prepares snapshot/sample data and creates a production build
-- `npm run build:check` verifies built asset paths, Cesium files, renderable aircraft data, and observed flight trails
-
-## Architecture
-
-The frontend loads the bundled static catalog and the latest hour containing aircraft, stores aircraft state in `Zustand`, and synchronizes visible flights to Cesium entities. Search and filters derive a visible set from the store. With `VITE_API_BASE_URL` configured, the app also polls `/api/flights/live` every 15 seconds and looks up aircraft details via `/api/flights/:icao24/detail`. Without an API, details come from the static flight index.
-
-Primary folders:
-
-- `src/` React app, state, hooks, Cesium integration, UI
-- `server/` Express app, route handlers, caches, mock/live data access
-- `tests/` unit and component coverage
-
-## API Keys
-
-- [Cesium Ion signup](https://ion.cesium.com/signup)
-- [OpenSky registration](https://opensky-network.org/index.php?option=com_users&view=registration)
-- [AviationStack documentation](https://aviationstack.com/documentation)
-- [AeroDataBox on RapidAPI](https://rapidapi.com/aedbx-aedbx/api/aerodatabox)
-
-## Live data verification
-
-After adding real keys to `.env.local`:
-
-1. **Cesium Ion** (optional): set `VITE_CESIUM_ION_TOKEN` for Cesium imagery. Without it the globe uses OpenStreetMap imagery.
-2. **OpenSky** (live positions): no key needed for live `/states/all`; set `OPENSKY_USER` and `OPENSKY_PASS` for historical playback.
-3. **AviationStack** (route details): set `AVIATIONSTACK_KEY` for flight detail when clicking an aircraft.
-
-Verification steps:
-
-```bash
-# Terminal 1: start API
-npm run server
-
-# Terminal 2: start frontend
-npm run dev
-```
-
-- Open `http://localhost:5173`. You should see the globe and, after ~15s, aircraft (live from OpenSky or mock fallback).
-- Click an aircraft: FlightCard should appear; with AviationStack key, route/origin/destination and schedule load.
-- Use search (e.g. a callsign) and filters (region, altitude, airline) to confirm filtering.
-- Use "Timeline" to choose a dataset day and scrub its recorded observation window. Select a plane, choose "Replay track", and use "Follow plane" to follow its saved path.
-- Toggle "Dark/Light skin" and "Filters" / "Flights" sidebars to confirm UI.
-- Run `curl -s http://localhost:3001/api/flights/live | head -c 500` to confirm the API returns JSON.
-
-When the live OpenSky feed is unavailable or returns no data, the app falls back to generated sample data. The source label shows "Sample data".
-
-## Contributing
-
-1. Create a feature branch from `main`.
-2. Run `npm run lint`, `npm test`, `npm run build`, and `npm run build:check`.
-3. Open a pull request with a concise summary and test plan.
+AeroGlobe is for looking and learning, not for navigation.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See [LICENSE](LICENSE). The licences above apply to the data.

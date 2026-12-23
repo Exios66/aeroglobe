@@ -1,17 +1,30 @@
 import type { Config } from 'tailwindcss';
 
+const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
+
 export default {
-  darkMode: ['class'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        surface: {
-          950: '#020617',
-        },
+        space: token('space'),
+        panel: token('panel'),
+        raised: token('raised'),
+        line: token('line'),
+        ink: token('ink'),
+        muted: token('muted'),
+        accent: token('accent'),
+        'on-accent': token('on-accent'),
+        recorded: token('recorded'),
+        projected: token('projected'),
+        danger: token('danger'),
       },
-      boxShadow: {
-        glass: '0 20px 80px rgba(15, 23, 42, 0.35)',
+      spacing: {
+        rail: 'var(--rail)',
+        dock: 'var(--dock)',
+      },
+      borderRadius: {
+        control: '5px',
       },
     },
   },

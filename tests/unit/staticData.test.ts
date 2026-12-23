@@ -1,5 +1,5 @@
 import { useFilterStore } from '../../src/store/filterStore';
-import { encodeSamples } from '../../shared/trackCodec';
+import { encodeSamples, type HourChunk } from '../../shared/trackCodec';
 import { clearStaticDataCache, fetchChunkStates } from '../../src/services/staticData';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildFlightDetail, dataBaseUrl, hourCounts, latestHour, loadLatestStates, selectHour, type AirportRow, type AirlineRow } from '../../src/services/staticData';
@@ -29,11 +29,11 @@ describe('dataBaseUrl', () => {
 });
 
 describe('buildFlightDetail', () => {
-  const { flights, catalog } = staticDataFixtures();
+  const { flights } = staticDataFixtures();
   const record = flights.flights[0];
 
   it('resolves airport cities, coordinates, airline, and route from the reference rows', () => {
-    const detail = buildFlightDetail(record, catalog.days[0], airports, airlines);
+    const detail = buildFlightDetail(record, airports, airlines);
     expect(detail).toMatchObject({
       flightNumber: 'UAL1',
       airline: 'United Airlines',
@@ -47,19 +47,26 @@ describe('buildFlightDetail', () => {
     expect(detail.routeCoordinates).toHaveLength(2);
   });
 
-  it('falls back to placeholders when the airports and airline are unknown', () => {
+  it('leaves unknown airports and airlines empty rather than inventing a placeholder', () => {
     const detail = buildFlightDetail(
       { ...record, dep: { ...record.dep, ap: null }, arr: { ...record.arr, ap: null }, al: null },
-      catalog.days[0],
       new Map(),
       new Map(),
     );
-    expect(detail).toMatchObject({ originIata: '—', originCity: 'Unknown', airline: 'Unknown airline' });
+    expect(detail).toMatchObject({ originIata: '', originCity: '', airline: '' });
+    expect(detail.routeCoordinates).toEqual([]);
+  });
+
+  it('does not turn a short recording beside an airport into a route', () => {
+    const passing = { ...record, km: 1, dep: { ...record.dep, ap: 'KDEN' }, arr: { ...record.arr, ap: 'KDEN' } };
+    const detail = buildFlightDetail(passing, airports, airlines);
+    expect(detail).toMatchObject({ originIata: '', destinationIata: '', nearAirport: { icao: 'KDEN', iata: 'DEN' } });
+    expect(detail.originCoordinates).toBeUndefined();
     expect(detail.routeCoordinates).toEqual([]);
   });
 
   it('keeps an explicit transport in the detail even without reference rows', () => {
-    const detail = buildFlightDetail({ ...record, ty: 'B738', r: 'N12345' }, catalog.days[0], airports, airlines);
+    const detail = buildFlightDetail({ ...record, ty: 'B738', r: 'N12345' }, airports, airlines);
     expect(detail).toMatchObject({ aircraftType: 'B738', registration: 'N12345' });
   });
 
@@ -68,13 +75,13 @@ describe('buildFlightDetail', () => {
       ['KORD', ['KORD', 'ORD', "Chicago O'Hare", 'Chicago', 'US', 41.98, -87.9, 672, 'America/Chicago']],
       ['KDEN', ['KDEN', 'DEN', 'Denver International', 'Denver', 'US', 39.86, -104.67, 5433, 'America/Denver']],
     ]);
-    const detail = buildFlightDetail(record, catalog.days[0], airportsWithTz, airlines);
+    const detail = buildFlightDetail(record, airportsWithTz, airlines);
     expect(detail.originTz).toBe('America/Chicago');
     expect(detail.destinationTz).toBe('America/Denver');
   });
 
   it('leaves the time zones unset when the airports are unknown', () => {
-    const detail = buildFlightDetail(record, catalog.days[0], new Map(), airlines);
+    const detail = buildFlightDetail(record, new Map(), airlines);
     expect(detail.originTz).toBeUndefined();
     expect(detail.destinationTz).toBeUndefined();
   });
@@ -139,6 +146,61 @@ describe('loadLatestStates', () => {
     expect(states[0].detail).toMatchObject({ originIata: 'ORD', destinationIata: 'DEN', airline: 'United Airlines' });
   });
 
+  it('joins the legs an airframe flew in one hour and describes the one it ended on', async () => {
+    const fixtures = staticDataFixtures();
+    const { chunk, flights } = fixtures;
+    const t = chunk.t0;
+    const at = (offset: number, lon: number, altFt: number | null) => ({ t: t + offset, lat: 40, lon, altFt, gsKt: 200, trk: 90 });
+    const [first] = chunk.a;
+    (chunk as HourChunk).a = [
+      { ...first, f: null, cs: null, p: encodeSamples([at(600, -73, null), at(1200, -73, null)], t) },
+      { ...first, f: 'leg/1', cs: 'ONE', p: encodeSamples([at(0, -74, 9000), at(600, -73, 100)], t) },
+      { ...first, f: 'leg/2', cs: 'TWO', p: encodeSamples([at(1200, -73, 100), at(3000, -70, 9000)], t) },
+    ];
+    const [record] = flights.flights;
+    flights.flights = [
+      { ...record, id: 'leg/1', cs: 'ONE' },
+      { ...record, id: 'leg/2', cs: 'TWO' },
+      { ...record, id: 'leg/3', cs: 'THREE' },
+    ];
+    stubStaticDataFetch(fixtures);
+    const { states } = await loadLatestStates('/data/');
+    expect(states).toHaveLength(1);
+    expect(states[0]).toMatchObject({ callsign: 'TWO', onGround: false, detail: { recordId: 'leg/2' } });
+    expect(states[0].track?.map((point) => point.timestamp - t)).toEqual([0, 600, 1200, 3000]);
+  });
+
+  it('describes an aircraft that stood all hour by the leg that brought it, whatever was loaded before', async () => {
+    const fixtures = staticDataFixtures();
+    const { chunk, flights } = fixtures;
+    const t = chunk.t0;
+    const parked = (offset: number) => ({ t: t + offset, lat: 40, lon: -73, altFt: null, gsKt: 0, trk: 90 });
+    const [entry] = chunk.a;
+    // The pipeline names a parked aircraft by the leg it leaves on.
+    const standing = { ...entry, f: null, cs: 'NEXT', p: encodeSamples([parked(0), parked(3000)], t) };
+    (chunk as HourChunk).a = [standing, { ...standing, id: 'def456' }];
+    const [record] = flights.flights;
+    const leg = (icao24: string, id: string, cs: string, departed: number) => (
+      { ...record, icao24, id, cs, dep: { ...record.dep, t: t + departed } }
+    );
+    flights.flights = [
+      leg('abc123', 'a/2', 'NEXT', 5000), leg('abc123', 'a/1', 'LAST', -7000), leg('abc123', 'a/0', 'FIRST', -20_000),
+      leg('def456', 'd/2', 'LATER', 9000), leg('def456', 'd/1', 'NEXT', 5000),
+    ];
+    stubStaticDataFetch(fixtures);
+    const { states } = await loadLatestStates('/data/');
+    expect(states.map(({ callsign, detail }) => [callsign, detail?.flightNumber, detail?.recordId])).toEqual([
+      ['LAST', 'LAST', 'a/1'], ['NEXT', 'NEXT', 'd/1'],
+    ]);
+  });
+
+  it('opens a simulated day on its busiest hour', () => {
+    const { catalog } = staticDataFixtures();
+    const hours = [3, 40, 7].map((aircraft, h) => ({ h, file: `${h}.json`, bytes: 1, aircraft }));
+    expect(selectHour({ ...catalog.days[0], source: 'simulated', hours }, null)?.h).toBe(1);
+    expect(selectHour({ ...catalog.days[0], source: 'opensky', hours }, null)?.h).toBe(2);
+  });
+
   it('keeps aircraft without an index entry and tolerates missing reference files', async () => {
     const { catalog, chunk, flights } = staticDataFixtures();
     vi.stubGlobal(
@@ -201,6 +263,27 @@ describe('loadLatestStates', () => {
     expect(states).toHaveLength(1);
     expect(unavailableHours).toEqual([22]);
     expect(chunkCalls).toBe(1);
+  });
+
+  it('tries the hours nearest the one that failed first', async () => {
+    const fixtures = staticDataFixtures();
+    const hour = (h: number, file: string) => ({ h, file, bytes: 100, aircraft: 1 });
+    fixtures.catalog.days[0].hours = [
+      hour(4, 'gone/04.json'), hour(5, 'gone/05.json'), hour(6, 'tracks/2026-10-12/00.json'), hour(23, 'tracks/2026-10-12/00.json'),
+    ];
+    stubStaticDataFetch(fixtures);
+    clearStaticDataCache();
+    const { hour: loaded, unavailableHours } = await loadLatestStates('/data/', null, 5);
+    expect(loaded.h).toBe(6);
+    expect(unavailableHours).toEqual([5]);
+  });
+
+  it.each([{ x: 1 }, null, 'text'])('loads the aircraft when the optional files hold %j', async (damaged) => {
+    stubStaticDataFetch({ ...staticDataFixtures(), airports: damaged, airlines: damaged, flights: damaged } as never);
+    clearStaticDataCache();
+    const { states, records, airports, airlines } = await loadLatestStates('/data/');
+    expect(states).toHaveLength(1);
+    expect([records.length, airports.size, airlines.size]).toEqual([0, 0, 0]);
   });
 
   it('throws when every hour chunk fails and reports the load as unrecoverable', async () => {

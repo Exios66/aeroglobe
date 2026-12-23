@@ -1,5 +1,6 @@
+import { ALTITUDE_MAX_FT } from '../theme/altitude';
 import type { RegionCode } from '../types/filters';
-import { REGION_BOUNDS } from './constants';
+import { REGION_OUTLINES } from './constants';
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -62,26 +63,40 @@ export function metersToFeet(value: number | null | undefined): number {
   return value ? value * 3.28084 : 0;
 }
 
-export function msToKnots(value: number | null | undefined): number {
-  return value ? value * 1.94384 : 0;
+const REGIONS = (Object.entries(REGION_OUTLINES) as [RegionCode, [number, number][]][]).map(([code, outline]) => ({
+  code,
+  outline,
+  west: Math.min(...outline.map(([lon]) => lon)),
+  east: Math.max(...outline.map(([lon]) => lon)),
+  south: Math.min(...outline.map(([, lat]) => lat)),
+  north: Math.max(...outline.map(([, lat]) => lat)),
+}));
+
+function contains(outline: [number, number][], longitude: number, latitude: number): boolean {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const [x1, y1] = outline[i];
+    const [x2, y2] = outline[j];
+    if (y1 > latitude !== y2 > latitude && longitude < ((x2 - x1) * (latitude - y1)) / (y2 - y1) + x1) inside = !inside;
+  }
+  return inside;
 }
 
+/** The one region a position belongs to, or null over open ocean and near the poles. */
 export function getRegionForCoordinates(longitude: number, latitude: number): RegionCode | null {
-  return (
-    (Object.entries(REGION_BOUNDS).find(([, bounds]) => {
-      return (
-        longitude >= bounds.lon[0] &&
-        longitude <= bounds.lon[1] &&
-        latitude >= bounds.lat[0] &&
-        latitude <= bounds.lat[1]
-      );
-    })?.[0] as RegionCode | undefined) ?? null
-  );
+  for (const region of REGIONS) {
+    if (longitude < region.west || longitude > region.east || latitude < region.south || latitude > region.north) continue;
+    if (contains(region.outline, longitude, latitude)) return region.code;
+  }
+  return null;
 }
 
-export function isWithinAltitudeRange(
-  altitudeFeet: number,
-  range: [number, number],
-): boolean {
-  return altitudeFeet >= range[0] && altitudeFeet <= range[1];
+/** Nothing in civil traffic flies above 60,000 ft: a higher report is a faulty transponder. */
+export function isPlausibleAltitude(metres: number): boolean {
+  return metres <= 18_300;
+}
+
+/** Whether an altitude is in range; ends of the range at 0 or the top of the scale are open. */
+export function isWithinAltitudeRange(altitudeFeet: number, [low, high]: [number, number]): boolean {
+  return (low <= 0 || altitudeFeet >= low) && (high >= ALTITUDE_MAX_FT || altitudeFeet <= high);
 }

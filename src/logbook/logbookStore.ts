@@ -14,8 +14,6 @@ interface LogbookStoreState {
   entries: LogbookEntry[];
   loaded: boolean;
   loadError: string | null;
-  panelOpen: boolean;
-  setPanelOpen: (value: boolean) => void;
   load: () => Promise<void>;
   add: (entry: Omit<LogbookEntry, 'id'> & { id?: string }) => Promise<LogbookEntry>;
   update: (id: string, patch: Partial<LogbookEntry>) => Promise<void>;
@@ -44,8 +42,6 @@ export const useLogbookStore = create<LogbookStoreState>((set, get) => ({
   entries: [],
   loaded: false,
   loadError: null,
-  panelOpen: false,
-  setPanelOpen: (panelOpen) => set({ panelOpen }),
   load: async () => {
     try {
       const entries = await storage.all();

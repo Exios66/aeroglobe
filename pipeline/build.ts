@@ -7,10 +7,10 @@ import { mergeCatalog } from './catalog';
 import { normalizeTrace } from './normalize';
 import { buildAirlines, buildAirports } from './ref';
 import { segmentFlights, type SegmentedTrack } from './segment';
-import { simplifyTrack } from './simplify';
+import { markHours, onTheHour, simplifyTrack } from './simplify';
 import type { TraceSource } from './sources/types';
 import { buildTimezones } from './timezones';
-import { DEFAULT_SIMPLIFY, type Catalog, type CatalogDay, type FlightRecord } from './types';
+import { DEFAULT_SIMPLIFY, type Catalog, type CatalogDay, type FlightRecord, type SimplifyOptions } from './types';
 
 export interface BuildOptions {
   date: string;
@@ -20,7 +20,19 @@ export interface BuildOptions {
   window: number;
   maxBytesGz: number;
   featured?: boolean;
+  /** Raw time-zone GeoJSON, simplified during the build. */
   tzInput?: string;
+  /** Finished time-zone TopoJSON, copied as it is. Ignored when `tzInput` is given. */
+  tzTopology?: string;
+  /** Overrides the default track simplification, for sources with few observations per aircraft. */
+  simplify?: SimplifyOptions;
+  /**
+   * For sources without coverage gaps. Every track gets a sample at the exact start of each hour, shared by
+   * the files on both sides, so an hour file covers just its own hour and the next one takes over with every
+   * aircraft in the same place. Otherwise an hour reaches out to each aircraft's nearest sample beyond it,
+   * which can be hours away.
+   */
+  selfContainedHours?: boolean;
   refInputsDir: string;
 }
 
@@ -67,22 +79,27 @@ export async function buildDay(o: BuildOptions): Promise<Catalog> {
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
+  } else if (o.tzTopology) {
+    pending.push(['ref/timezones.topo.json', await readFile(o.tzTopology)]);
   }
 
   const index = new AirportIndex(airports);
   const airlineIcaos = new Set(airlines.map((a) => a[0]));
+  const simplify = o.simplify ?? DEFAULT_SIMPLIFY;
   const segmented: SegmentedTrack[] = [];
   for await (const trace of o.source.traces(o.date)) {
     const track = normalizeTrace(trace);
     if (!track) continue;
-    track.points = simplifyTrack(track.points, DEFAULT_SIMPLIFY);
+    track.points = o.selfContainedHours
+      ? simplifyTrack(markHours(track.points), simplify, onTheHour)
+      : simplifyTrack(track.points, simplify);
     segmented.push(segmentFlights(track, o.date, index, airlineIcaos));
   }
 
   const dayStart = Date.parse(`${o.date}T00:00:00Z`) / 1000;
   const hours: CatalogDay['hours'] = [];
   for (let h = 0; h < 24; h++) {
-    const built = buildHour(segmented, dayStart, h, { simplify: DEFAULT_SIMPLIFY, maxBytesGz: o.maxBytesGz });
+    const built = buildHour(segmented, dayStart, h, { simplify, maxBytesGz: o.maxBytesGz, selfContained: o.selfContainedHours });
     const hh = String(h).padStart(2, '0');
     const file = `tracks/${o.date}/${hh}.json`;
     pending.push([file, built.json]);

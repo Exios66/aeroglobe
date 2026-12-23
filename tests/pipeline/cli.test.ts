@@ -7,7 +7,9 @@ import { buildDay } from '../../pipeline/build';
 import { runCli } from '../../pipeline/cli';
 import { checkDataDir, publishDataDir, pullDataBranch } from '../../pipeline/publish';
 import { adsblolSource } from '../../pipeline/sources/adsblol';
+import { simulatedSource } from '../../pipeline/sources/simulated';
 import type { TraceSource } from '../../pipeline/sources/types';
+import { DEFAULT_SIMPLIFY, type Catalog } from '../../pipeline/types';
 import { downloadTimezones } from '../../pipeline/tzDownload';
 
 vi.mock('node:fs/promises', async (original) => ({
@@ -92,7 +94,39 @@ describe('new pipeline commands', () => {
   });
 
   it('lists the new commands in usage for an unknown command', async () => {
-    await expect(runCli(['unknown'])).rejects.toThrow('build|fixture|inputs|snapshot|pull|publish|tz-download|check');
+    await expect(runCli(['unknown'])).rejects.toThrow('build|fixture|inputs|snapshot|pull|publish|tz-download|check|simulate');
+  });
+});
+
+describe('sample and snapshot commands', () => {
+  beforeEach(() => {
+    vi.mocked(buildDay).mockResolvedValue({ days: [{ date: '2026-10-12' }] } as Catalog);
+  });
+
+  it('builds the simulated day as a featured day, so snapshots never push it out of the window', async () => {
+    await runCli(['simulate', '--out', 'somewhere']);
+    expect(buildDay).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      date: '2026-10-12', source: simulatedSource, outDir: 'somewhere', featured: true, tzTopology: 'public/geo/timezones.topo.json',
+    }));
+    await runCli(['simulate', '--date', '2027-01-02']);
+    expect(buildDay).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2027-01-02', outDir: 'public/data' }));
+  });
+
+  it('dates a snapshot by its last observation and keeps finer detail than a full day', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ time: Date.parse('2026-11-08T18:58:00Z') / 1000, states: [] }))));
+    await runCli(['snapshot', '--out', 'somewhere', '--count', '2']);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [options] = vi.mocked(buildDay).mock.calls[0];
+    expect(options).toMatchObject({ date: '2026-11-08', source: { name: 'opensky' }, window: 3 });
+    expect(options.simplify!.minSpacingS).toBeLessThan(DEFAULT_SIMPLIFY.minSpacingS);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([['--count', '0'], ['--interval', '-1'], ['--budget', '0'], ['--window', '0']])('rejects %s %s before any request', async (flag, value) => {
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(runCli(['snapshot', flag, value])).rejects.toThrow(flag);
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });
 

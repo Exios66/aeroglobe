@@ -6,6 +6,7 @@ import {
 } from '../../src/services/flightHistory';
 import { seekToFlight } from '../../src/components/flight/AircraftHistoryPanel';
 import type { FlightRecord } from '../../src/services/staticData';
+import { useCatalogStore } from '../../src/store/catalogStore';
 import { useFlightStore } from '../../src/store/flightStore';
 import { useUiStore } from '../../src/store/uiStore';
 
@@ -53,12 +54,11 @@ describe('hourOf / flightDurationMinutes', () => {
 });
 
 describe('seekToFlight', () => {
-  it('selects the airframe, opens the timeline, and seeks within the loaded hour', () => {
+  it('selects the airframe, and seeks within the loaded hour', () => {
     useFlightStore.setState({ flights: new Map(), selectedFlightId: null });
-    useUiStore.setState({ timelineOpen: false, playbackPlaying: false, loadedHour: hourOf(1760230000), selectedHour: null });
+    useUiStore.setState({ playbackPlaying: false, loadedHour: hourOf(1760230000), selectedHour: null });
     seekToFlight(record({}), useFlightStore.getState().selectFlight);
     expect(useFlightStore.getState().selectedFlightId).toBe('abc123');
-    expect(useUiStore.getState().timelineOpen).toBe(true);
     expect(useUiStore.getState().playbackPlaying).toBe(true);
     expect(useUiStore.getState().playbackTime?.getTime()).toBe(1760230000 * 1000);
     expect(useUiStore.getState().selectedHour).toBeNull();
@@ -67,7 +67,6 @@ describe('seekToFlight', () => {
   it('requests the other hour when the flight departs outside the loaded one', () => {
     useFlightStore.setState({ flights: new Map(), selectedFlightId: null });
     useUiStore.setState({
-      timelineOpen: false,
       playbackPlaying: false,
       loadedHour: 5,
       selectedHour: 5,
@@ -84,5 +83,13 @@ describe('seekToFlight', () => {
     // The exact departure time rides as a pending seek so the hour load cannot clobber it.
     expect(useUiStore.getState().pendingSeek?.time.getTime()).toBe(departAt * 1000);
     expect(useUiStore.getState().pendingSeek?.playing).toBe(true);
+  });
+
+  it('starts at midnight for a flight that left the day before', () => {
+    useCatalogStore.setState({ dayDate: '2025-10-12' });
+    useUiStore.setState({ loadedHour: 0, selectedHour: null });
+    seekToFlight(record({ dep: { ap: 'KORD', t: Date.parse('2025-10-11T23:40:00Z') / 1000, conf: 'ground' } }), useFlightStore.getState().selectFlight);
+    expect(useUiStore.getState().playbackTime?.toISOString()).toBe('2025-10-12T00:00:00.000Z');
+    useCatalogStore.setState({ dayDate: null });
   });
 });

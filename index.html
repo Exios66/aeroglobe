@@ -1,16 +1,124 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-booting>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>AeroGlobe: air traffic on a globe lit by the real Sun</title>
     <meta
       name="description"
-      content="AeroGlobe is a real-time 3D commercial flight tracker built with React, CesiumJS, and OpenSky."
+      content="Thousands of recorded flights on a 3D Earth, lit as it was at that moment. Follow an aircraft, see where day turns to night, and carry the traffic forward an hour with a physical motion model."
     />
-    <link rel="icon" href="%BASE_URL%favicon.ico" />
-    <title>AeroGlobe</title>
+    <link rel="canonical" href="https://exios66.github.io/aeroglobe/" />
+    <meta name="theme-color" content="#0b1130" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="AeroGlobe" />
+    <meta property="og:title" content="AeroGlobe: air traffic on a globe lit by the real Sun" />
+    <meta property="og:description" content="Thousands of recorded flights on a 3D Earth, lit as it was at that moment. Take the tour or follow one aircraft." />
+    <meta property="og:url" content="https://exios66.github.io/aeroglobe/" />
+    <meta property="og:image" content="https://exios66.github.io/aeroglobe/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Earth from space at dusk, covered in aircraft coloured by altitude." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AeroGlobe: air traffic on a globe lit by the real Sun" />
+    <meta name="twitter:description" content="Thousands of recorded flights on a 3D Earth, lit as it was at that moment." />
+    <meta name="twitter:image" content="https://exios66.github.io/aeroglobe/og.jpg" />
+    <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
+    <link rel="alternate icon" href="%BASE_URL%favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+    <link rel="manifest" href="%BASE_URL%site.webmanifest" />
+    <script>
+      // Before the first paint, so a saved day theme never flashes dark.
+      (function () {
+        var theme = 'night';
+        try {
+          theme = JSON.parse(localStorage.getItem('aeroglobe.display.v1') || '{}').theme || theme;
+        } catch (error) {
+          // Storage is blocked or damaged; the default theme applies.
+        }
+        if (theme === 'system') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'day' : 'night';
+        document.documentElement.dataset.theme = theme === 'day' ? 'day' : 'night';
+      })();
+    </script>
+    <style>
+      html { background: #05081a; }
+      html[data-theme='day'] { background: #d6e2f5; }
+      body { margin: 0; }
+      #boot {
+        --boot-space: #05081a;
+        --boot-ink: #ecf0ff;
+        --boot-muted: #a6b1d8;
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        background: var(--boot-space);
+        color: var(--boot-ink);
+        font-family: 'Archivo Variable', 'Segoe UI', system-ui, sans-serif;
+        transition: opacity 0.8s ease-out;
+      }
+      html[data-theme='day'] #boot { --boot-space: #d6e2f5; --boot-ink: #121b44; --boot-muted: #4a5684; }
+      #boot svg { display: block; width: min(86vw, 46rem); height: auto; overflow: visible; transition: transform 0.9s cubic-bezier(0.5, 0, 0.9, 0.4); }
+      #boot strong { margin-top: -1.5rem; font-size: 1.75rem; font-weight: 640; font-stretch: 118%; letter-spacing: -0.012em; line-height: 1.1; }
+      #boot p { position: relative; margin: 0.75rem 0 0; width: 80vw; text-align: center; font: 0.8125rem/1.5 'B612', 'Segoe UI', system-ui, sans-serif; color: var(--boot-muted); }
+      #boot .slow { position: absolute; inset: 0; opacity: 0; }
+      #boot .glow { opacity: 0.5; filter: blur(9px); }
+      #boot .line, #boot .glow { stroke-dasharray: 1; stroke-dashoffset: 1; animation: boot-draw 9s cubic-bezier(0.05, 0.75, 0.2, 1) forwards; }
+      #boot .plane { offset-path: path('M24 176C210 44 510 44 696 176'); offset-rotate: auto; animation: boot-fly 9s cubic-bezier(0.05, 0.75, 0.2, 1) forwards; }
+      #boot .first { animation: boot-hide 0.4s 12s forwards; }
+      #boot .slow { animation: boot-show 0.4s 12s forwards; }
+      #boot[data-done] { opacity: 0; pointer-events: none; }
+      #boot[data-done] svg { transform: scale(1.5); }
+      #boot[data-failed] .plane, #boot[data-failed] .first { display: none; }
+      #boot[data-failed] .slow { animation: none; opacity: 1; }
+      @keyframes boot-draw { to { stroke-dashoffset: 0.06; } }
+      @keyframes boot-fly { from { offset-distance: 0%; } to { offset-distance: 94%; } }
+      @keyframes boot-show { to { opacity: 1; } }
+      @keyframes boot-hide { to { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot .line, #boot .glow { animation: none; stroke-dashoffset: 0; }
+        #boot .plane { animation: none; offset-distance: 50%; }
+        #boot[data-done] svg { transform: none; }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot" role="status">
+      <svg viewBox="0 0 720 200" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="boot-dusk" x1="24" y1="0" x2="696" y2="0" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#ffc15e" />
+            <stop offset="0.18" stop-color="#ff8466" />
+            <stop offset="0.4" stop-color="#e06fd0" />
+            <stop offset="0.62" stop-color="#8f8dff" />
+            <stop offset="0.8" stop-color="#8fd6ff" />
+            <stop offset="1" stop-color="#e6faff" />
+          </linearGradient>
+        </defs>
+        <path class="glow" pathLength="1" d="M24 176C210 44 510 44 696 176" stroke="url(#boot-dusk)" stroke-width="10" />
+        <path class="line" pathLength="1" d="M24 176C210 44 510 44 696 176" stroke="url(#boot-dusk)" stroke-width="2.5" stroke-linecap="round" />
+        <path class="plane" d="M11 0c0-1.5-2.5-2.2-4.5-2.2H2.2L-4.5-10.5H-7.2L-3.4-2.2H-8L-10.2-5H-12L-10.8 0-12 5h1.8L-8 2.2h4.6L-7.2 10.5h2.7L2.2 2.2h4.3C8.5 2.2 11 1.5 11 0Z" fill="currentColor" />
+      </svg>
+      <strong>AeroGlobe</strong>
+      <p><span class="first">Loading the globe</span><span class="slow">Still loading. The 3D engine is about 4 MB, so slow connections need a moment.</span></p>
+    </div>
+    <noscript>
+      <style>#boot { display: none; }</style>
+      <p style="margin: 20vh auto; max-width: 32rem; padding: 0 1.5rem; font: 1rem/1.6 system-ui, sans-serif; color: #a6b1d8">
+        AeroGlobe draws a 3D globe in the browser, which needs JavaScript. Turn it on for this site and reload.
+      </p>
+    </noscript>
+    <script>
+      // A script that cannot be fetched would otherwise leave the loading screen up for ever.
+      window.addEventListener('error', function (event) {
+        var boot = document.getElementById('boot');
+        if (!boot || !event.target || event.target.tagName !== 'SCRIPT') return;
+        boot.dataset.failed = '';
+        boot.querySelector('.slow').textContent = 'AeroGlobe could not load. Check your connection and reload the page.';
+      }, true);
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useFlightStore, useUiStore, useCatalogStore } from '../store';
 import { FlightPoller } from '../services/flightPoller';
 import { shouldPollApi } from '../services/api';
 import { dataBaseUrl, hourCounts, loadLatestStates } from '../services/staticData';
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 const POLLING_ENABLED = shouldPollApi(import.meta.env);
 
@@ -14,10 +19,9 @@ type FlightDataState = {
 };
 
 /**
- * Returns stored flights, update/playback times, and load status. While mounted, polls the API
- * and updates the flight store unless this is a production build without an API base URL;
- * in that case it loads the newest prebuilt hour chunk from the static data directory and
- * reports the source. Caught errors become status messages; existing flights remain.
+ * Returns stored flights, update/playback times, and load status. While mounted it polls the API
+ * when `VITE_API_BASE_URL` is set. Otherwise it loads the chosen hour, or the one the day opens
+ * on, from the static data directory, reports its source and starts playing. Caught errors become status messages; existing flights remain.
  * `retry` re-runs the static load after a failure (spec §7 catalog failure → retry).
  */
 export function useFlightData() {
@@ -55,35 +59,39 @@ export function useFlightData() {
           (latest, state) => Number.isFinite(state.lastContact) ? Math.max(latest, state.lastContact) : latest,
           -Infinity,
         );
-        setFlights(states, Number.isFinite(latestContact) ? new Date(latestContact * 1000) : null);
-        useCatalogStore.getState().setIndex(records, airports, airlines, day.date);
-        const ui = useUiStore.getState();
-        ui.setDataDays(days.map(({ date, source }) => ({ date, source })));
-        const counts = hourCounts(day.hours);
-        for (const failed of unavailableHours) if (failed >= 0 && failed < 24) counts[failed] = 0;
-        ui.setDayHours(counts);
-        ui.setLoadedHour(hour.h);
-        ui.setPlaybackPlaying(false);
-        const uiState = useUiStore.getState();
-        const pendingSeek = uiState.pendingSeek;
-        if (pendingSeek) {
-          ui.setPendingSeek(null);
-          ui.setPlaybackTime(pendingSeek.time);
-          ui.setPlaybackPlaying(pendingSeek.playing);
-        } else {
-          ui.setPlaybackTime(selectedHour == null
-            ? null
-            : new Date(Date.parse(`${day.date}T${String(hour.h).padStart(2, '0')}:00:00.000Z`)));
-        }
-        const degraded = unavailableHours.length > 0 ? `; hour ${unavailableHours.join(', ')} unavailable` : '';
-        setStatus({
-          isLoading: false,
-          error: null,
-          source: `${day.source === 'opensky' ? 'snapshot' : day.source}${degraded}`,
-          stale: false,
+        // Stores render before React state does. Together, new traffic is never shown under the old source.
+        flushSync(() => {
+          setFlights(states, Number.isFinite(latestContact) ? new Date(latestContact * 1000) : null);
+          useCatalogStore.getState().setIndex(records, airports, airlines, day.date);
+          const ui = useUiStore.getState();
+          ui.setDataDays(days.map(({ date, source, attribution }) => ({ date, source, attribution })));
+          const counts = hourCounts(day.hours);
+          for (const failed of unavailableHours) if (failed >= 0 && failed < 24) counts[failed] = 0;
+          ui.setDayHours(counts);
+          ui.setLoadedHour(hour.h);
+          const { pendingSeek } = useUiStore.getState();
+          if (pendingSeek) {
+            ui.setPendingSeek(null);
+            ui.seek(pendingSeek.time.getTime());
+            ui.setPlaybackPlaying(pendingSeek.playing);
+          } else if (selectedHour != null) {
+            ui.seek(Date.parse(`${day.date}T${String(hour.h).padStart(2, '0')}:00:00.000Z`));
+          } else {
+            // A null time lets the globe open the recording where it is most interesting.
+            ui.setPlaybackTime(null);
+            ui.setPlaybackPlaying(!prefersReducedMotion());
+          }
+          const degraded = unavailableHours.length > 0 ? `; hour ${unavailableHours.join(', ')} unavailable` : '';
+          setStatus({
+            isLoading: false,
+            error: null,
+            source: `${day.source === 'opensky' ? 'snapshot' : day.source}${degraded}`,
+            stale: false,
+          });
         });
       } catch (error) {
         if (cancelled) return;
+        console.error(error);
         setStatus((current) => ({
           ...current,
           isLoading: false,
@@ -101,17 +109,23 @@ export function useFlightData() {
     if (!POLLING_ENABLED) return undefined;
 
     const poller = new FlightPoller({
-      getPlaybackTime: () => useUiStore.getState().playbackTime,
+      getPlaybackTime: () => {
+        const { seekRequest } = useUiStore.getState();
+        return seekRequest?.past ? new Date(seekRequest.time) : null;
+      },
       onData: (response) => {
-        setFlights(response.flights);
-        setStatus({
-          isLoading: false,
-          error: null,
-          source: response.source,
-          stale: response.stale,
+        flushSync(() => {
+          setFlights(response.flights);
+          setStatus({
+            isLoading: false,
+            error: null,
+            source: response.source,
+            stale: response.stale,
+          });
         });
       },
       onError: (error) => {
+        console.error(error);
         setStatus((current) => ({
           ...current,
           isLoading: false,
@@ -120,6 +134,9 @@ export function useFlightData() {
       },
     });
 
+    // Live traffic runs in real time; between polls the motion model carries it forward.
+    useUiStore.getState().setPlaybackSpeed(1);
+    useUiStore.getState().setPlaybackPlaying(true);
     poller.start();
     return () => {
       poller.stop();

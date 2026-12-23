@@ -1,0 +1,12 @@
+# Bundled globe assets
+
+| File | What it is | Origin | Licence |
+|---|---|---|---|
+| `earth-day.webp` | Blue Marble with shaded relief and bathymetry, 4096 × 2048 | NASA's [GIBS](https://nasa-gibs.github.io/gibs-api-docs/) map service, layer `BlueMarble_ShadedRelief_Bathymetry`, the same picture as the detail tiles; re-encoded to WebP | NASA imagery, public domain |
+| `earth-night.webp` | Black Marble (city lights), 4096 × 2048 | NASA Earth Observatory, as redistributed by [three-globe](https://github.com/vasturiano/three-globe) 2.45.7; re-encoded to WebP | NASA imagery, public domain |
+| `../geo/countries-50m.json` | Country polygons, 1:50m | Natural Earth, as packaged by [world-atlas](https://github.com/topojson/world-atlas) 2.0.2 | Public domain (Natural Earth); ISC (packaging) |
+| `../geo/timezones.topo.json` | IANA time zones on land and in territorial waters, with nautical zones on the high seas | © OpenStreetMap contributors, by way of [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder), as packaged by [geo-tz](https://github.com/evansiroky/node-geo-tz) 8.1.11 (2026-11-02, `timezones.geojson` product); joined, simplified and quantised by `npm run geo:tz` | Boundaries: ODbL 1.0; geo-tz packaging: MIT |
+
+The time-zone map is a derived database under the ODbL: it may be reused under the same licence with the attribution above. Nautical zones are computed, not taken from the source. Xinjiang is shown on China's official time only, and a disputed area keeps the smaller claimant's clock.
+
+Bundling these means the globe renders fully with no map server and no API key.

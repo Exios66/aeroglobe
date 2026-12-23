@@ -2,7 +2,42 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project does not yet guarantee semantic versioning — releases track the `gh-pages` deploy cadence.
 
-## [Unreleased] — feature hillclimb 2026-11-08
+## [Unreleased] — portfolio redesign 2026-12-22
+
+The interface, the globe and the motion model are rebuilt. The data format is unchanged. The reasons are in `docs/superpowers/specs/2026-12-22-portfolio-redesign-design.md`.
+
+### Added
+
+- **Motion model**: aircraft move along smooth curves between observations and are projected up to an hour past the end of a recording, always marked as projected.
+- **One traffic view**: the globe, filters, list, search and status line all describe the same aircraft at the time on the clock.
+- **Keyboard control of the globe**, and focus that stays put when a panel, filter or entry goes away.
+- **Layouts for small and low windows**, where one panel shows at a time and the followed aircraft stays in the part of the globe left free.
+- **Real light**: day, night, twilight and city lights for the time on the clock, with an atmosphere, stars and glow.
+- **Opening view and guided tour** built from the loaded data.
+- **Orbit and chase cameras**, flight instruments, an altitude chart, and Mach, temperature and Sun height for the selected flight.
+- **Display panel**: night and day themes, satellite, chart and street styles, map layers, units, clock, and drawing quality.
+- **Share links** that reopen a view, day, time and flight. A link preview image, icons and a web manifest.
+- **Simulated sample day** of more than 2,000 flights between real airports, labelled as simulated.
+- World time zones with real boundaries, bundled with the app.
+
+### Changed
+
+- The fleet is drawn with instanced WebGL commands instead of one Cesium entity per aircraft.
+- Aircraft point where they are heading from every camera angle.
+- Imagery, coastlines, time zones and fonts are bundled, so the globe needs no map server.
+- A paused globe no longer redraws.
+- The bundled Earth picture is the same NASA picture as the detail tiles, so snow no longer ends at a tile edge.
+- Aircraft that fly several legs in a day show the leg flown at the time on the clock, and one that lands is shown as airborne until it does.
+- Node.js 22.12 or newer is required; CI also runs `build:check`.
+
+### Fixed
+
+- The header no longer calls a recording live.
+- Imagery and data credits are visible.
+- Hovering a time zone shows its local time again.
+- `npm run dev` works without an API.
+
+## Unreleased — feature hillclimb 2026-11-08
 
 Two stacked PRs driven by the in-repo autoresearch loop (see `docs/autoresearch/`).
 

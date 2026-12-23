@@ -1,31 +1,34 @@
-import type { ButtonHTMLAttributes, PropsWithChildren } from 'react';
+import { forwardRef, type ButtonHTMLAttributes } from 'react';
 import { cn } from '../../utils/cn';
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost';
-
-type ButtonProps = PropsWithChildren<
-  ButtonHTMLAttributes<HTMLButtonElement> & {
-    variant?: ButtonVariant;
-  }
->;
-
-const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-cyan-400 text-slate-950 hover:bg-cyan-300',
-  secondary: 'border border-white/10 text-slate-200 hover:text-white',
-  ghost: 'text-slate-400 hover:text-white',
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** One primary action per surface; `plain` has no box until hovered. */
+  variant?: 'primary' | 'secondary' | 'plain';
 };
 
-export function Button({ children, className, variant = 'secondary', ...props }: ButtonProps) {
+const VARIANTS = {
+  primary: 'bg-accent font-bold text-on-accent hover:brightness-110',
+  secondary: 'border border-line/25 text-ink hover:border-line/50 hover:bg-raised/60',
+  plain: 'text-muted hover:bg-raised/60 hover:text-ink',
+};
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { className, variant = 'secondary', type = 'button', ...props },
+  ref,
+) {
   return (
     <button
+      ref={ref}
+      type={type}
       className={cn(
-        'rounded-full px-3 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
-        variantClasses[variant],
+        'inline-flex min-h-9 items-center justify-center gap-2 rounded-control px-3 text-[0.8125rem] transition',
+        'aria-pressed:border-line/60 aria-pressed:bg-raised aria-pressed:text-ink',
+        'disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent',
+        VARIANTS[variant],
+        variant === 'primary' && 'disabled:hover:bg-accent',
         className,
       )}
       {...props}
-    >
-      {children}
-    </button>
+    />
   );
-}
+});

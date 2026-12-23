@@ -1,3 +1,4 @@
+import { headingDelta, normalizeDegrees } from '../sim/geodesy';
 import type { Flight } from '../types/flight';
 
 /** Seconds of recorded time per second of playback. Matches the historical clock plan. */
@@ -5,7 +6,7 @@ export const PLAYBACK_SPEEDS = [1, 10, 60, 300] as const;
 export type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
 export const DEFAULT_PLAYBACK_SPEED: PlaybackSpeed = 60;
 
-/** Interpolates only within recorded samples; never extrapolates beyond track bounds. */
+/** The flight as it was at a time, between the samples around it; never extrapolated past the ends of its track. */
 export function flightAtTime(flight: Flight, time: Date | null): Flight {
   const track = flight.track;
   if (!time || !track?.length) return flight;
@@ -17,26 +18,16 @@ export function flightAtTime(flight: Flight, time: Date | null): Flight {
   const fraction = duration > 0 ? Math.max(0, Math.min(1, (seconds - start.timestamp) / duration)) : 0;
   const deltaLongitude = ((end.longitude - start.longitude + 540) % 360) - 180;
   const longitude = ((start.longitude + deltaLongitude * fraction + 540) % 360) - 180;
-  const latitude = start.latitude + (end.latitude - start.latitude) * fraction;
-  const dy = (end.latitude - start.latitude) * Math.PI / 180;
-  const dx = deltaLongitude * Math.PI / 180 * Math.cos(latitude * Math.PI / 180);
+  const between = (from: number, to: number) => from + (to - from) * fraction;
   return {
     ...flight,
     longitude,
-    latitude,
-    baroAltitude: start.altitude + (end.altitude - start.altitude) * fraction,
-    trueTrack: dx || dy ? (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 : flight.trueTrack,
+    latitude: between(start.latitude, end.latitude),
+    baroAltitude: between(start.altitude, end.altitude),
+    velocity: start.speed === undefined || end.speed === undefined ? flight.velocity : between(start.speed, end.speed),
+    trueTrack: start.heading === undefined || end.heading === undefined
+      ? flight.trueTrack
+      : normalizeDegrees(between(start.heading, start.heading + headingDelta(start.heading, end.heading))),
     lastContact: Math.max(track[0].timestamp, Math.min(seconds, track[track.length - 1].timestamp)),
   };
-}
-
-export function playbackBounds(flights: Iterable<Flight>): [number, number] | null {
-  let min = Infinity;
-  let max = -Infinity;
-  for (const flight of flights) {
-    if (!flight.track || flight.track.length < 2) continue;
-    min = Math.min(min, flight.track[0].timestamp * 1000);
-    max = Math.max(max, flight.track[flight.track.length - 1].timestamp * 1000);
-  }
-  return Number.isFinite(min) && max > min ? [min, max] : null;
 }

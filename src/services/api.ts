@@ -20,9 +20,9 @@ export type FlightDetailResponse = {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
-/** Enables polling in development, or in production with a nonempty API base URL; the URL is not trimmed or validated. */
-export function shouldPollApi(env: { PROD: boolean; VITE_API_BASE_URL?: string }): boolean {
-  return !env.PROD || (typeof env.VITE_API_BASE_URL === 'string' && env.VITE_API_BASE_URL !== '');
+/** Polls only when an API base URL is configured; otherwise the prepared static data is used. */
+export function shouldPollApi(env: { PROD?: boolean; VITE_API_BASE_URL?: string }): boolean {
+  return typeof env.VITE_API_BASE_URL === 'string' && env.VITE_API_BASE_URL !== '';
 }
 
 function toAbsoluteUrl(path: string): string {

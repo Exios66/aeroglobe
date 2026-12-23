@@ -1,211 +1,352 @@
 import {
   Cartesian3,
   Color,
+  Cartographic,
+  ImageryLayer,
+  JulianDate,
+  Material,
+  Math as CesiumMath,
+  PolylineCollection,
+  ScreenSpaceEventHandler,
   ScreenSpaceEventType,
-  type Entity,
-  type ScreenSpaceEventHandler,
+  type Cartesian2,
   type Viewer,
 } from 'cesium';
-import { zonesFromTopo, type TzZone, zoneAt, zoneLocalTime, type TopoJson } from './topojson';
-import { greatCirclePoints } from '../utils/geo';
+import { feature } from 'topojson-client';
+import type { MultiPolygon, Polygon } from 'geojson';
+import type { GeometryCollection, GeometryObject, Topology } from 'topojson-specification';
+import { dataBaseUrl } from '../services/staticData';
+import { greatCirclePoints, haversineDistance } from '../utils/geo';
+import type { Theme } from '../hooks/useTheme';
+import { LIT_OVERLAY, PLAIN } from './environment';
+import { zoneAt, zoneLocalTime, zoneOffsetMinutes, zonesFromTopo, type TopoJson, type TzZone } from './topojson';
+import { VectorTileProvider, meshPaths, shapesFromGeometry, type VectorLayer, type VectorPath, type VectorShape } from './vectorTiles';
 
-/** Per-viewer overlay state: drawn zone polygons, tick primitives, and the hover handler index. */
-interface ViewerOverlay {
-  zoneEntities: Entity[];
-  tickEntities: Entity[];
-  hoverEnabled: boolean;
+export interface TzHover {
+  tzid: string;
+  /** Wall-clock time in that zone at the globe's current time, HH:MM. */
+  local: string;
 }
 
-const overlays = new WeakMap<Viewer, ViewerOverlay>();
+/** Time-zone polygons, a readout for the zone under the pointer, and gates where a route crosses. */
+export interface TzLayer {
+  /** Resolves to how many zone boundaries the route crosses; 0 when hidden or unknown. */
+  show(shown: boolean, origin?: [number, number], destination?: [number, number]): Promise<number>;
+  setTheme(theme: Theme): void;
+  destroy(): void;
+}
 
-const moduleState = {
-  zones: null as TzZone[] | null,
-  loading: false,
-  error: null as string | null,
+interface ZoneData {
+  /** Polygons for lookups. */
+  zones: TzZone[];
+  shapes: { tzid: string; shapes: VectorShape[] }[];
+  /** Paths of the boundaries that `keep` accepts, given the zone names on either side. */
+  boundaries(keep: (a: string, b: string) => boolean): VectorPath[];
+}
+
+const nameOf = (object: GeometryObject) => (object.properties as { tzid?: string } | undefined)?.tzid ?? '';
+
+function readZones(raw: unknown): ZoneData {
+  const topology = raw as Topology;
+  const object = topology.objects.timezones as GeometryCollection<{ tzid: string }>;
+  return {
+    zones: zonesFromTopo(raw as TopoJson),
+    shapes: feature(topology, object).features.map((item) => ({
+      tzid: item.properties.tzid,
+      shapes: shapesFromGeometry(item.geometry as Polygon | MultiPolygon),
+    })),
+    boundaries: (keep) => meshPaths(topology, object, (a, b) => a !== b && keep(nameOf(a), nameOf(b))),
+  };
+}
+
+let zoneData: Promise<ZoneData> | undefined;
+
+async function fetchZones(): Promise<ZoneData> {
+  const urls = [
+    `${import.meta.env.BASE_URL}geo/timezones.topo.json`,
+    `${dataBaseUrl(import.meta.env)}ref/timezones.topo.json`,
+  ];
+  let failure: unknown;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Time zones failed to load (${response.status})`);
+      return readZones(await response.json());
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
+/** Loads the zones once; a failed load can be tried again. */
+function loadZones(): Promise<ZoneData> {
+  zoneData ??= fetchZones().catch((error: unknown) => {
+    zoneData = undefined;
+    throw error;
+  });
+  return zoneData;
+}
+
+interface ZoneInk {
+  /** Fills for whole-hour zones, alternating, and for zones a fraction of an hour off. */
+  even: string;
+  odd: string;
+  fraction: string;
+  /** Where clocks change, and where only the zone's name does. */
+  change: string;
+  same: string;
+  gate: Color;
+}
+
+const INK: Record<Theme, ZoneInk> = {
+  night: {
+    even: 'rgb(143 141 255 / 0.05)',
+    odd: 'rgb(143 214 255 / 0.17)',
+    fraction: 'rgb(255 193 94 / 0.2)',
+    change: 'rgb(214 226 255 / 0.7)',
+    same: 'rgb(214 226 255 / 0.16)',
+    gate: Color.fromCssColorString('#ffc15e'),
+  },
+  day: {
+    even: 'rgb(36 52 148 / 0.03)',
+    odd: 'rgb(36 52 148 / 0.16)',
+    fraction: 'rgb(178 98 0 / 0.2)',
+    change: 'rgb(28 40 116 / 0.75)',
+    same: 'rgb(28 40 116 / 0.18)',
+    gate: Color.fromCssColorString('#943f00'),
+  },
 };
 
-let loadPromise: Promise<TzZone[]> | null = null;
+function zoneLayers(data: ZoneData, offsets: Map<string, number>, ink: ZoneInk): VectorLayer[] {
+  const fills = { even: [] as VectorShape[], odd: [] as VectorShape[], fraction: [] as VectorShape[] };
+  for (const { tzid, shapes } of data.shapes) {
+    const offset = offsets.get(tzid) ?? 0;
+    const group = offset % 60 !== 0 ? 'fraction' : (offset / 60) % 2 === 0 ? 'even' : 'odd';
+    fills[group].push(...shapes);
+  }
+  const differs = (a: string, b: string) => offsets.get(a) !== offsets.get(b);
+  return [
+    { kind: 'fill', shapes: fills.even, color: ink.even },
+    { kind: 'fill', shapes: fills.odd, color: ink.odd },
+    { kind: 'fill', shapes: fills.fraction, color: ink.fraction },
+    { kind: 'line', paths: data.boundaries((a, b) => !differs(a, b)), color: ink.same, width: 1.2 },
+    { kind: 'line', paths: data.boundaries(differs), color: ink.change, width: 1.9 },
+  ];
+}
 
-export type TzOverlayPhase = 'idle' | 'loading' | 'ready' | 'error';
+/** How often the pointer is looked up, and how often the clock is checked while it rests. */
+const HOVER_MS = 60;
+const CLOCK_MS = 500;
+/** Height of a gate, in metres: just over the tops of the airways. */
+const GATE_HEIGHT_M = 16_000;
+
+/** The two posts and bar of a gate across the route at `position`, heading towards `next`. */
+function gateOutline(position: [number, number], next: [number, number], halfWidthKm: number): Cartesian3[] {
+  const [lon, lat] = position;
+  const shrink = Math.max(0.05, Math.cos(CesiumMath.toRadians(lat)));
+  const east = CesiumMath.negativePiToPi(CesiumMath.toRadians(next[0] - lon)) * shrink;
+  const north = CesiumMath.toRadians(next[1] - lat);
+  const length = Math.hypot(east, north) || 1;
+  const reach = halfWidthKm / 111.2;
+  const dLon = (-north / length) * (reach / shrink);
+  const dLat = (east / length) * reach;
+  const corner = (side: 1 | -1, height: number) => (
+    Cartesian3.fromDegrees(lon + side * dLon, CesiumMath.clamp(lat + side * dLat, -90, 90), height)
+  );
+  return [corner(1, 0), corner(1, GATE_HEIGHT_M), corner(-1, GATE_HEIGHT_M), corner(-1, 0)];
+}
+
+export function createTzLayer(viewer: Viewer, onHover: (hover: TzHover | null) => void): TzLayer {
+  const { scene } = viewer;
+  const { imageryLayers, ellipsoid } = scene.globe;
+  const gates = scene.primitives.add(new PolylineCollection()) as PolylineCollection;
+  let theme: Theme = 'night';
+  let data: ZoneData | null = null;
+  let layer: ImageryLayer | null = null;
+  let provider: VectorTileProvider | null = null;
+  /** What the layer was drawn from: the theme and every zone's offset at the time. */
+  let drawnKey = '';
+  let request = 0;
+  let visible = false;
+  let destroyed = false;
+  let pointer: [number, number] | null = null;
+  let hoverKey = '';
+
+  const now = () => JulianDate.toDate(viewer.clock.currentTime);
+
+  const report = () => {
+    const zone = pointer && data && visible ? zoneAt(pointer[0], pointer[1], data.zones) : null;
+    const local = zone && zoneLocalTime(zone.tzid, now());
+    const hover = zone && local ? { tzid: zone.tzid, local } : null;
+    const key = hover ? `${hover.tzid} ${hover.local}` : '';
+    if (key === hoverKey) return;
+    hoverKey = key;
+    onHover(hover);
+  };
+
+  const discard = () => {
+    provider?.cancel();
+    if (layer) imageryLayers.remove(layer, true);
+    layer = null;
+    provider = null;
+    drawnKey = '';
+  };
+
+  /** Draws the zones as they stand at the clock's date; summer time moves the boundaries. */
+  const draw = () => {
+    if (!data) return;
+    const at = now();
+    const offsets = new Map(data.shapes.map(({ tzid }) => [tzid, zoneOffsetMinutes(tzid, at) ?? 0]));
+    const key = `${theme} ${[...offsets.values()].join()}`;
+    if (key === drawnKey) return;
+    discard();
+    drawnKey = key;
+    provider = new VectorTileProvider({
+      layers: zoneLayers(data, offsets, INK[theme]),
+      maximumLevel: 9,
+      onTile: () => scene.requestRender(),
+    });
+    layer = new ImageryLayer(provider.asImagery());
+    imageryLayers.add(layer);
+  };
+
+  const track = (position: Cartesian2) => {
+    const cartesian = viewer.camera.pickEllipsoid(position, ellipsoid);
+    const place = cartesian && Cartographic.fromCartesian(cartesian, ellipsoid);
+    pointer = place ? [CesiumMath.toDegrees(place.longitude), CesiumMath.toDegrees(place.latitude)] : null;
+    report();
+  };
+
+  const handler = new ScreenSpaceEventHandler(scene.canvas);
+  let lastMove = 0;
+  handler.setInputAction((movement: { endPosition: Cartesian2 }) => {
+    if (!visible || performance.now() - lastMove < HOVER_MS) return;
+    lastMove = performance.now();
+    track(movement.endPosition);
+  }, ScreenSpaceEventType.MOUSE_MOVE);
+  // Touch screens have no hover: a tap asks for the zone instead.
+  handler.setInputAction((event: { position: Cartesian2 }) => {
+    if (visible) track(event.position);
+  }, ScreenSpaceEventType.LEFT_CLICK);
+
+  const leave = (event: PointerEvent) => {
+    if (event.pointerType === 'touch') return;
+    pointer = null;
+    report();
+  };
+  scene.canvas.addEventListener('pointerleave', leave);
+
+  let lastCheck = 0;
+  let checkedDay = '';
+  const removeTick = viewer.clock.onTick.addEventListener(() => {
+    if (!visible || performance.now() - lastCheck < CLOCK_MS) return;
+    lastCheck = performance.now();
+    if (pointer) report();
+    const day = now().toISOString().slice(0, 10);
+    if (day === checkedDay) return;
+    checkedDay = day;
+    draw();
+  });
+
+  // The globe's lighting is a setting this layer is not told about, so it is read as frames are drawn.
+  const removeRender = scene.preRender.addEventListener(() => {
+    if (layer) Object.assign(layer, scene.globe.enableLighting ? LIT_OVERLAY : PLAIN, { show: visible });
+  });
+
+  return {
+    async show(shown, origin, destination) {
+      const mine = ++request;
+      visible = shown;
+      gates.removeAll();
+      if (!shown) {
+        pointer = null;
+        report();
+        scene.requestRender();
+        return 0;
+      }
+      try {
+        data ??= await loadZones();
+      } catch (error) {
+        console.warn('Time zones are unavailable.', error);
+        return 0;
+      }
+      if (destroyed || mine !== request) return 0;
+      draw();
+      report();
+      const crossings = tzBoundaryCrossings(origin, destination, data.zones, undefined, now());
+      if (origin && destination) {
+        const halfWidthKm = CesiumMath.clamp(haversineDistance(origin, destination) * 0.012, 20, 90);
+        for (const crossing of crossings) {
+          const [, ahead] = greatCirclePoints(crossing, destination, 64);
+          gates.add({
+            positions: gateOutline(crossing, ahead, halfWidthKm),
+            width: 2.5,
+            material: Material.fromType('Color', { color: INK[theme].gate }),
+          });
+        }
+      }
+      scene.requestRender();
+      return crossings.length;
+    },
+    setTheme(next) {
+      if (next === theme) return;
+      theme = next;
+      for (let i = 0; i < gates.length; i++) gates.get(i).material = Material.fromType('Color', { color: INK[theme].gate });
+      if (visible) draw();
+      else discard();
+      scene.requestRender();
+    },
+    destroy() {
+      destroyed = true;
+      visible = false;
+      handler.destroy();
+      removeTick();
+      removeRender();
+      scene.canvas.removeEventListener('pointerleave', leave);
+      discard();
+      scene.primitives.remove(gates);
+    },
+  };
+}
+
+/** Longest stretch of route between samples, in kilometres. */
+const SAMPLE_KM = 40;
 
 /**
- * Loads the simplified time-zone TopoJSON once; loads are shared while in flight, a failure
- * clears the memoised attempt so a later toggle can retry (spec §7: the overlay is optional,
- * never blocking).
+ * Positions where a great-circle route passes into a time zone whose clocks differ at `at`. Zones
+ * that differ only in name are not crossings, and a stretch in no zone does not reset the count.
  */
-export function loadTzZones(baseUrl: string): Promise<TzZone[]> {
-  if (moduleState.zones) return Promise.resolve(moduleState.zones);
-  if (!loadPromise) {
-    loadPromise = (async () => {
-      const response = await fetch(`${baseUrl}ref/timezones.topo.json`, { cache: 'force-cache' });
-      if (!response.ok) throw new Error(`time-zone data request failed with status ${response.status}`);
-      const topo = (await response.json()) as TopoJson;
-      return zonesFromTopo(topo);
-    })();
-    loadPromise
-      .then((zones) => {
-        moduleState.zones = zones;
-        moduleState.loading = false;
-        moduleState.error = null;
-        return zones;
-      })
-      .catch((error) => {
-        moduleState.loading = false;
-        moduleState.error = error instanceof Error ? error.message : 'time-zone overlay unavailable';
-        loadPromise = null;
-      });
-    moduleState.loading = true;
-  }
-  return loadPromise;
-}
-
-export function tzLoadState(): { phase: TzOverlayPhase; zones: number | null } {
-  if (moduleState.zones) return { phase: 'ready', zones: moduleState.zones.length };
-  if (moduleState.loading) return { phase: 'loading', zones: null };
-  return { phase: moduleState.error ? 'error' : 'idle', zones: null };
-}
-
-function overlayFor(viewer: Viewer): ViewerOverlay {
-  let overlay = overlays.get(viewer);
-  if (!overlay) {
-    overlay = { zoneEntities: [], tickEntities: [], hoverEnabled: false };
-    overlays.set(viewer, overlay);
-  }
-  return overlay;
-}
-
-function drawZoneEntities(viewer: Viewer, zones: TzZone[]): void {
-  const overlay = overlayFor(viewer);
-  for (const entity of overlay.zoneEntities) viewer.entities.remove(entity);
-  overlay.zoneEntities = zones.map((zone, index) => {
-    // Fill separates neighbours while staying subtle; the boundary line carries the contrast
-    // so the drape reads on both the dark and light skins.
-    const base = index % 2 === 0 ? '#22d3ee' : '#6366f1';
-    const fill = Color.fromCssColorString(base).withAlpha(0.16);
-    const entity = viewer.entities.add({
-      id: `tz-zone-${index}-${zone.tzid}`,
-      polygon: {
-        hierarchy: Cartesian3.fromDegreesArray(zone.outer.flat()),
-        material: fill,
-      },
-      properties: { tzid: zone.tzid },
-    });
-    const boundary = viewer.entities.add({
-      id: `tz-boundary-${index}-${zone.tzid}`,
-      polyline: {
-        positions: Cartesian3.fromDegreesArray(zone.outer.flat()),
-        width: 1.5,
-        material: Color.fromCssColorString(base).withAlpha(0.55),
-        clampToGround: true,
-      },
-    });
-    return [entity, boundary];
-  }).flat(1);
-}
-
-function clearZoneEntities(viewer: Viewer): void {
-  const overlay = overlays.get(viewer);
-  if (!overlay) return;
-  for (const entity of overlay.zoneEntities) viewer.entities.remove(entity);
-  overlay.zoneEntities = [];
-}
-
-/** Turns the floating zone chip into a hover handler only while the overlay is on. */
-export function setTzHoverListener(
-  viewer: Viewer,
-  onHover: (hover: { tzid: string; local: string } | null) => void,
-): void {
-  const overlay = overlayFor(viewer);
-  if (overlay.hoverEnabled) return;
-  overlay.hoverEnabled = true;
-  const handler = viewer.screenSpaceEventHandler;
-  handler.setInputAction((movement: ScreenSpaceEventHandler.PositionedEvent) => {
-    const hasPosition = typeof movement.position?.x === 'number';
-    if (!hasPosition) return;
-    const picked = viewer.scene.pick(movement.position);
-    const props = (picked?.id as { properties?: { getValue?: (t: unknown) => Record<string, unknown> } })?.properties;
-    const tzid: unknown = props?.getValue?.(viewer.clock.currentTime)?.tzid;
-    if (typeof tzid === 'string') {
-      const local = zoneLocalTime(tzid, new Date());
-      onHover(local ? { tzid, local } : { tzid, local: '--:--' });
-      return;
-    }
-    onHover(null);
-  }, ScreenSpaceEventType.MOUSE_MOVE);
-}
-
-/** Draws every loaded zone as a subtle drape; a no-op when already shown. */
-export function showTzOverlay(viewer: Viewer): void {
-  if (!moduleState.zones) return;
-  if (overlayFor(viewer).zoneEntities.length) return;
-  drawZoneEntities(viewer, moduleState.zones);
-  setTzHoverListener(viewer, (hover) => {
-    void import('../store').then(({ useUiStore }) => useUiStore.getState().setTzHover(hover));
-  });
-}
-
-/** Removes zones, ticks, and the hover watcher. */
-export function hideTzOverlay(viewer: Viewer): void {
-  clearZoneEntities(viewer);
-  const overlay = overlays.get(viewer);
-  if (!overlay) return;
-  for (const entity of overlay.tickEntities) viewer.entities.remove(entity);
-  overlay.tickEntities = [];
-  if (overlay.hoverEnabled) {
-    overlay.hoverEnabled = false;
-    // Cesium's handler keeps actions keyed by type; replacing the action with an empty one
-    // is the cheapest way to disable hover handling without recreating the handler.
-    viewer.screenSpaceEventHandler.setInputAction(() => undefined, ScreenSpaceEventType.MOUSE_MOVE);
-  }
-}
-
-/** Direct tick drawing under full test control — the hook calls this on selection changes. */
-export function drawTzTicks(viewer: Viewer, crossings: [number, number][]): void {
-  const overlay = overlayFor(viewer);
-  for (const entity of overlay.tickEntities) viewer.entities.remove(entity);
-  overlay.tickEntities = crossings.map(([lon, lat], index) => {
-    // A short "gate" segment perpendicular to the route: a marker a pilot's eye reads as a
-    // boundary crossing rather than clutter.
-    return viewer.entities.add({
-      id: `tz-tick-${index}`,
-      polyline: {
-        positions: Cartesian3.fromDegreesArray([
-          lon - 0.35, lat - 0.35,
-          lon + 0.35, lat + 0.35,
-        ]),
-        width: 2.5,
-        material: Color.fromCssColorString('#f9fafb').withAlpha(0.9),
-      },
-    });
-  });
-}
-
-/** Clears only the route ticks (zones stay when toggled on). */
-export function clearTzTicks(viewer: Viewer): void {
-  const overlay = overlays.get(viewer);
-  if (!overlay) return;
-  for (const entity of overlay.tickEntities) viewer.entities.remove(entity);
-  overlay.tickEntities = [];
-}
-
-/** Number of time-zone boundaries a route crosses, sampled along its great circle. */
 export function tzBoundaryCrossings(
   origin: [number, number] | undefined,
   destination: [number, number] | undefined,
   zones: TzZone[],
-  samples = 96,
+  samples?: number,
+  at: Date = new Date(),
 ): [number, number][] {
   if (!origin || !destination || zones.length === 0) return [];
-  const points = greatCirclePoints(origin, destination, samples);
+  const count = samples ?? Math.max(96, Math.ceil(haversineDistance(origin, destination) / SAMPLE_KM));
+  const points = greatCirclePoints(origin, destination, count);
+  const offsetAt = ([lon, lat]: [number, number]) => {
+    const zone = zoneAt(lon, lat, zones);
+    return zone && zoneOffsetMinutes(zone.tzid, at);
+  };
   const crossings: [number, number][] = [];
-  let previousTzid = zoneAt(points[0][0], points[0][1], zones)?.tzid ?? null;
+  let known = offsetAt(points[0]);
   for (let index = 1; index < points.length; index++) {
-    const [lon, lat] = points[index];
-    const currentTzid = zoneAt(lon, lat, zones)?.tzid ?? null;
-    if (currentTzid && previousTzid && currentTzid !== previousTzid) {
-      crossings.push([lon, lat]);
+    const offset = offsetAt(points[index]);
+    if (offset === null) continue;
+    if (known !== null && offset !== known) {
+      let before = points[index - 1];
+      let after = points[index];
+      for (let step = 0; step < 6; step++) {
+        const [, half] = greatCirclePoints(before, after, 3);
+        if (offsetAt(half) === offset) after = half;
+        else before = half;
+      }
+      crossings.push(after);
     }
-    previousTzid = currentTzid;
+    known = offset;
   }
   return crossings;
 }

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,7 @@
     "deploy": "npx vercel --prod",
     "lint": "eslint src server tests pipeline shared scripts --ext .ts,.tsx",
     "server": "tsx watch server/index.ts",
-    "dev:all": "concurrently \"npm run dev\" \"npm run server\"",
+    "dev:all": "concurrently \"npm run dev -- --mode api\" \"npm run server\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -23,12 +23,16 @@
     "data:pull": "tsx pipeline/cli.ts pull --into data-out",
     "data:publish": "tsx pipeline/cli.ts publish --from data-out",
     "data:tz": "tsx pipeline/cli.ts tz-download",
+    "data:simulate": "tsx pipeline/cli.ts simulate",
     "data:check": "tsx pipeline/cli.ts check --dir data-out",
     "data:snapshot": "tsx pipeline/cli.ts snapshot",
+    "geo:tz": "tsx scripts/build-timezones.ts",
     "prebuild": "tsx scripts/prepare-data.ts",
     "build:check": "tsx scripts/check-build.ts"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/b612": "^5.3.1",
     "@tanstack/react-query": "^5.90.3",
     "cesium": "^1.135.0",
     "clsx": "^2.1.1",
@@ -41,6 +45,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tailwind-merge": "^3.4.0",
+    "topojson-client": "^3.1.0",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
@@ -51,6 +56,8 @@
     "@types/node": "^24.5.2",
     "@types/react": "^18.3.24",
     "@types/react-dom": "^18.3.7",
+    "@types/topojson-client": "^3.1.5",
+    "@types/topojson-specification": "^1.0.5",
     "@typescript-eslint/eslint-plugin": "^8.44.1",
     "@typescript-eslint/parser": "^8.44.1",
     "@vitejs/plugin-react": "^5.0.4",
@@ -59,8 +66,10 @@
     "eslint": "^8.57.1",
     "eslint-plugin-react-hooks": "^5.2.0",
     "fflate": "^0.8.3",
+    "geobuf": "^3.0.2",
     "jsdom": "^27.0.0",
     "mapshaper": "^0.7.86",
+    "pbf": "^3.3.0",
     "postcss": "^8.5.25",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.20.6",

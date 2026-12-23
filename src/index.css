@@ -1,38 +1,106 @@
+@import '@fontsource/b612/latin-400.css';
+@import '@fontsource/b612/latin-700.css';
+@import '@fontsource-variable/archivo/wdth.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Two themes, one set of names. Values are "r g b" channels so Tailwind can add alpha.
+ * The altitude scale (src/theme/altitude.ts) is the only other source of colour.
+ */
 :root {
-  color: #e2e8f0;
-  background: #020617;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --rail: 4.5rem;
+  --dock: 5.5rem;
+
+  --space: 5 8 26;
+  --panel: 13 19 52;
+  --raised: 27 36 82;
+  --line: 164 181 240;
+  --ink: 236 240 255;
+  --muted: 166 177 216;
+  --accent: 255 193 94;
+  --on-accent: 30 18 2;
+  --recorded: 143 214 255;
+  --projected: 255 193 94;
+  --danger: 255 154 134;
+  color-scheme: dark;
+}
+
+:root[data-theme='day'] {
+  --space: 214 226 245;
+  --panel: 246 249 255;
+  --raised: 224 232 248;
+  --line: 34 52 118;
+  --ink: 18 27 68;
+  --muted: 74 86 132;
+  --accent: 36 52 148;
+  --on-accent: 255 255 255;
+  --recorded: 14 96 158;
+  --projected: 148 84 0;
+  --danger: 170 40 24;
+  color-scheme: light;
 }
 
 html,
 body,
 #root {
   margin: 0;
+  height: 100%;
   min-width: 320px;
-  min-height: 100vh;
 }
 
 body {
   overflow: hidden;
-  background:
-    radial-gradient(circle at top, rgba(14, 165, 233, 0.16), transparent 28%),
-    linear-gradient(180deg, #020617 0%, #020617 100%);
+  background: rgb(var(--space));
+  color: rgb(var(--ink));
+  font-family: 'B612', 'Segoe UI', system-ui, sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* Flight numbers, headings and the opening title: wide, like lettering on an apron. */
+  .display {
+    font-family: 'Archivo Variable', 'B612', sans-serif;
+    font-stretch: 118%;
+    font-weight: 640;
+    letter-spacing: -0.012em;
+    line-height: 1.1;
+  }
+
+  .figures {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Structural surfaces sit flush to the window edge and share one hairline. */
+  .surface {
+    background: rgb(var(--panel) / 0.9);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    backdrop-filter: blur(18px) saturate(1.3);
+  }
+
+  .scroll-area {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--line) / 0.3) transparent;
+  }
 }
 
 .cesium-widget,
@@ -41,17 +109,104 @@ input {
   height: 100%;
 }
 
+/* Imagery credits are shown in the app's own footer (see Credits). */
 .cesium-viewer-bottom {
   display: none;
 }
 
-/* Spec 6.5: motion is decoration — panels must not punish vestibular sensitivity. */
 @media (prefers-reduced-motion: reduce) {
-  .transition,
-  .transition * {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
-  html {
-    scroll-behavior: auto;
+}
+
+/*
+ * Forced colours (Windows high contrast) flatten every background, so a choice marked by its fill
+ * needs the system's own highlight. They leave SVG alone, so a drawing's tokens are matched here by
+ * the attribute that names them: the tokens hold channels and cannot be set to a system colour.
+ */
+@media (forced-colors: active) {
+  label:has(:checked),
+  [aria-pressed='true'],
+  button[aria-expanded='true'],
+  [role='option'][aria-selected='true'],
+  button[aria-current='true'],
+  [role='switch'][aria-checked='true'] > :last-child {
+    forced-color-adjust: none;
+    border-color: Highlight !important;
+    background: Highlight !important;
+    box-shadow: none !important;
+    color: HighlightText !important;
+  }
+
+  :is(label:has(:checked), [aria-pressed='true'], button[aria-expanded='true'], [role='option'][aria-selected='true'], button[aria-current='true']) * {
+    border-color: HighlightText !important;
+    background-color: transparent !important;
+    color: HighlightText !important;
+  }
+
+  [role='switch'] > :last-child > * {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  [role='switch'][aria-checked='true'] > :last-child > * {
+    background: HighlightText;
+  }
+
+  /* Here the bar is the picture, not the button around it. */
+  [aria-label='Traffic by hour'] button {
+    background: transparent !important;
+  }
+
+  [aria-label='Traffic by hour'] button > * {
+    forced-color-adjust: none;
+    background: CanvasText !important;
+  }
+
+  [aria-label='Traffic by hour'] [aria-pressed='true'] > * {
+    background: Highlight !important;
+  }
+
+  /* Altitude scales, which say nothing without their colours. */
+  [style*='linear-gradient'] {
+    forced-color-adjust: none;
+  }
+
+  svg :is([fill='rgb(var(--ink))'], [fill='rgb(var(--muted))']) {
+    fill: CanvasText;
+  }
+
+  svg :is([stroke='rgb(var(--ink))'], [stroke='rgb(var(--muted))'], [stroke='rgb(var(--line))']) {
+    stroke: CanvasText;
+  }
+
+  svg :is([fill='rgb(var(--space))'], [fill='rgb(var(--raised))']) {
+    fill: Canvas;
+  }
+
+  svg [stroke='rgb(var(--panel))'] {
+    stroke: Canvas;
+  }
+
+  svg [fill='rgb(var(--accent))'] {
+    fill: Highlight;
+  }
+
+  svg [stroke='rgb(var(--accent))'] {
+    stroke: Highlight;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .surface {
+    background: rgb(var(--panel));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
