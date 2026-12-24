@@ -1,7 +1,7 @@
 {
   "name": "aeroglobe",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "engines": {
     "node": ">=22.12"
@@ -10,7 +10,6 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "deploy": "npx vercel --prod",
     "lint": "eslint src server tests pipeline shared scripts --ext .ts,.tsx",
     "server": "tsx watch server/index.ts",
     "dev:all": "concurrently \"npm run dev -- --mode api\" \"npm run server\"",
@@ -34,10 +33,9 @@
     "@fontsource-variable/archivo": "^5.3.1",
     "@fontsource/b612": "^5.3.1",
     "@tanstack/react-query": "^5.90.3",
-    "cesium": "^1.135.0",
+    "cesium": "1.139.1",
     "clsx": "^2.1.1",
     "cors": "^2.8.5",
-    "date-fns": "^4.1.0",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "express-rate-limit": "^8.5.1",
@@ -52,6 +50,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
+    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.5",
     "@types/node": "^24.5.2",
     "@types/react": "^18.3.24",
@@ -61,6 +60,7 @@
     "@typescript-eslint/eslint-plugin": "^8.44.1",
     "@typescript-eslint/parser": "^8.44.1",
     "@vitejs/plugin-react": "^5.0.4",
+    "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.4.21",
     "concurrently": "^9.2.5",
     "eslint": "^8.57.1",
@@ -77,5 +77,13 @@
     "vite": "^7.3.7",
     "vite-plugin-cesium": "^1.2.23",
     "vitest": "^5.0.4"
+  },
+  "author": "Jack J. Burleson",
+  "license": "MIT",
+  "description": "Recorded air traffic on a 3D Earth: a TypeScript data pipeline, a tested motion model and custom WebGL, served as static files.",
+  "homepage": "https://exios66.github.io/aeroglobe/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Exios66/aeroglobe.git"
   }
 }

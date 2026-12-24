@@ -4,7 +4,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased] — portfolio redesign 2026-12-22
 
-The interface, the globe and the motion model are rebuilt. The data format is unchanged. The reasons are in `docs/superpowers/specs/2026-12-22-portfolio-redesign-design.md`.
+The interface, the globe and the motion model are rebuilt. The data format is unchanged. The reasons are in `docs/design/globe-and-motion.md`.
 
 ### Added
 
@@ -39,7 +39,7 @@ The interface, the globe and the motion model are rebuilt. The data format is un
 
 ## Unreleased — feature hillclimb 2026-11-08
 
-Two stacked PRs driven by the in-repo autoresearch loop (see `docs/autoresearch/`).
+Two stacked PRs driven by the in-repo autoresearch loop (see `docs/archive/autoresearch/`).
 
 ### Added
 
@@ -49,7 +49,7 @@ Two stacked PRs driven by the in-repo autoresearch loop (see `docs/autoresearch/
 - **Route search**: explicit `AAA-BBB` / `AAA to BBB` / `AAA→BBB` queries against the loaded day's flights index; prefix search over callsign/registration/type/airline; index-only results seek into their departure hour. (spec criterion 4)
 - **Airport-local times** in the FlightCard. (spec criterion 3)
 - **Accessibility**: inert closed panels, ARIA combobox search, Esc-closable non-modal dialogs, focus management, `prefers-reduced-motion`; hour-chunk failure fallback with unavailable-hour marking and a Retry control on catalog errors; live `bbox` request validation (400).
-- **autoresearch infrastructure**: in-repo skill (Claude Code + OpenCode), cross-session installer (`scripts/install-autoresearch.sh`), hillclimb contract `docs/autoresearch/HILLCLIMB.md`, and evidence screenshots in `docs/autoresearch/evidence/`.
+- **autoresearch infrastructure**: in-repo skill (Claude Code + OpenCode), cross-session installer (`docs/archive/autoresearch/install-autoresearch.sh`), hillclimb contract `docs/archive/autoresearch/HILLCLIMB.md`, and evidence screenshots in `docs/archive/autoresearch/evidence/`.
 
 ### Testing
 

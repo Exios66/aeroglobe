@@ -11,7 +11,7 @@
 
 **Tech Stack:** Node 20, TypeScript, tsx, Vitest (node environment), `mapshaper` (time-zone simplification), GitHub Actions with the `gh` CLI.
 
-**Spec:** `docs/superpowers/specs/2026-10-14-aeroglobe-historical-first-design.md` (§4, §5, §6.1, §6.2, §7, §8, §9 row M1)
+**Spec:** `docs/design/historical-data.md` (§4, §5, §6.1, §6.2, §7, §8, §9 row M1)
 
 **Depends on:** M0 merged. M1 needs `deploy.yml`, the `.gitignore` entries `public/data/` and `data-out/`, and a green build.
 

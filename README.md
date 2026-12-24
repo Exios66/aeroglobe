@@ -45,7 +45,7 @@ simulated day   ──┘   segment,     hourly chunks,   src/sim/        per ki
 | Optional API | Express, for current traffic during development |
 | Tests | Vitest and Testing Library |
 
-The design is described in [the redesign notes](docs/superpowers/specs/2026-12-22-portfolio-redesign-design.md), and changes are listed in the [changelog](CHANGELOG.md).
+The design is described in [the redesign notes](docs/design/globe-and-motion.md), and changes are listed in the [changelog](CHANGELOG.md).
 
 ## Run it
 
@@ -94,7 +94,7 @@ Automatic Vercel deployments are switched off. `VITE_DATA_BASE_URL`, read at bui
 
 ## Historical data
 
-Historical (adsb.lol) days are built and published from the owner's machine to an orphan `data` branch; point `VITE_DATA_BASE_URL` at `https://raw.githubusercontent.com/Exios66/aeroglobe/data/` (or any host serving that directory) to use them. `data:publish` only ever force-pushes the `data` branch, never `gh-pages`. No GitHub Actions are involved. Use Node 22.12+ and `git`. The design is in `docs/superpowers/specs/2026-10-14-aeroglobe-historical-first-design.md`.
+Historical (adsb.lol) days are built and published from the owner's machine to an orphan `data` branch; point `VITE_DATA_BASE_URL` at `https://raw.githubusercontent.com/Exios66/aeroglobe/data/` (or any host serving that directory) to use them. `data:publish` only ever force-pushes the `data` branch, never `gh-pages`. No GitHub Actions are involved. Use Node 22.12+ and `git`. The design is in `docs/design/historical-data.md`.
 
 ```
 npm run data:pull                       # fresh machine only: restore the published data branch into ./data-out (or start empty)

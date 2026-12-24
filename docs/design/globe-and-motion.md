@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-22
 - **Status:** Shipped in December 2026.
-- **Builds on:** `2026-10-14-aeroglobe-historical-first-design.md`. The static data pipeline and file formats do not change.
+- **Builds on:** [historical-data.md](historical-data.md). The static data pipeline and file formats do not change.
 
 ## Why
 

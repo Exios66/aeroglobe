@@ -13,7 +13,7 @@
 
 **Tech Stack:** React 18, TypeScript 5.9, Vite 7, vite-plugin-cesium, CesiumJS 1.135, Zustand 5, Express 5, Vitest 3, GitHub Actions.
 
-**Spec:** `docs/superpowers/specs/2026-10-14-aeroglobe-historical-first-design.md` (§2 audit table, §9 row M0)
+**Spec:** `docs/design/historical-data.md` (§2 audit table, §9 row M0)
 
 ## Global Constraints
 
@@ -197,7 +197,7 @@
 - Create: `.github/workflows/deploy.yml`
 - Modify: `.github/workflows/ci.yml` (add `- run: npx tsc -p tsconfig.json --noEmit` before tests, and add `workflow_call:` to `on`)
 - Modify: `README.md` (deploy section, env file, data-source section), `.env.example` (add `CLIENT_ORIGIN=http://localhost:5173`)
-- Modify: `IMPLEMENTATION_SUMMARY.md`. Prepend a one-paragraph "Superseded by docs/superpowers/specs/2026-10-14-aeroglobe-historical-first-design.md" note.
+- Modify: `IMPLEMENTATION_SUMMARY.md`. Prepend a one-paragraph "Superseded by docs/design/historical-data.md" note.
 
 **Interfaces:**
 - Produces: `deploy.yml` with these jobs. M1 extends `build` with a data-fetch step.

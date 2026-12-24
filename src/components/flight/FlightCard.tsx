@@ -3,7 +3,7 @@ import { useGlobeApi } from '../../globe/globeApi';
 import { useCurrentLeg } from '../../hooks/useCurrentLeg';
 import { flightLabel, operatorCode, operatorName } from '../../search/match';
 import { shouldPollApi } from '../../services/api';
-import { fetchFlightDetail } from '../../services/aviationstack';
+import { fetchFlightDetail } from '../../services/flightDetail';
 import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore, type FollowMode } from '../../store';
 import type { Flight } from '../../types/flight';
 import { clockZone, countryName, formatClock, formatDuration } from '../../utils/format';

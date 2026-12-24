@@ -4,7 +4,7 @@ This file adapts the **autoresearch** skill (`.claude/skills/autoresearch/`, MIT
 
 ## Goal
 
-> Turn AeroGlobe into a complete, hardened, polished flight-tracking app: implement **every** feature laid out in `docs/superpowers/specs/2026-10-14-aeroglobe-historical-first-design.md` and promised by `README.md`, keep the verification suite green, and climb quality until the backlog is empty and the suite stays green for a full cycle.
+> Turn AeroGlobe into a complete, hardened, polished flight-tracking app: implement **every** feature laid out in `docs/design/historical-data.md` and promised by `README.md`, keep the verification suite green, and climb quality until the backlog is empty and the suite stays green for a full cycle.
 
 Archetype: `ship-ready` + `build-feature` (orchestrator loop).
 
@@ -45,7 +45,7 @@ Derived from the historical-first spec §9 milestones, the audit in §2, and REA
 
 ## Cross-session availability
 
-`scripts/install-autoresearch.sh` copies the in-repo skill into the global agent config
+`docs/archive/autoresearch/install-autoresearch.sh` copies the in-repo skill into the global agent config
 directories (`~/.claude`, `~/.config/opencode`, honouring `XDG_CONFIG_HOME`; override the
 targets with `CAESIUM_*_CONFIG`). Run it once per machine (and after refreshing the in-repo
 copies) so `/autoresearch` and its subcommands are available in every session, including
