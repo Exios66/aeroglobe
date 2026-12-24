@@ -53,6 +53,13 @@ describe('tour stops', () => {
     expect(stops[2].body).toContain('624 kt (1,156 km/h) over the ground at 29,500 ft');
   });
 
+  it('speaks of fainter aircraft over the ocean only if some were out of range', () => {
+    const insights = { ...skyInsights(FLIGHTS, END), northAtlantic: 200 };
+    const body = (northAtlanticUnheard: number) => tourStops({ ...insights, northAtlanticUnheard }, CONTEXT)[1].body;
+    expect(body(90)).toContain('The fainter ones were out of range');
+    expect(body(0)).not.toContain('fainter');
+  });
+
   it('prefers an airline in daylight, and calls it the fastest only if it is', () => {
     const airlines = new Map<string, AirlineRow>([['AAL', ['AAL', 'AA', 'American Airlines', 'AMERICAN']]]);
     const american = aircraft('ab271f', { callsign: 'AAL1440', velocity: 298 });

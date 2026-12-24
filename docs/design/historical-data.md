@@ -125,7 +125,8 @@ Version 2. Integers in columns, because neighbours in a column resemble each oth
   - `gs` is ground speed in knots.
   - `trk` is degrees, integer.
 - Registration and type are in the flights index.
-- Each chunk overlaps the next by one sample per aircraft so interpolation is continuous across the hour boundary. An aircraft out of range for the whole hour is there with the samples on either side.
+- Each chunk overlaps the next by one sample per aircraft so interpolation is continuous across the hour boundary. The samples nearest the boundary are never thinned out, so both chunks have the same ones. A takeoff or landing across it is in both.
+- An aircraft out of range for the whole hour, in the air or parked, is there with the samples on either side. The catalog's count leaves out the parked ones.
 - **Size budget: ≤ 3.0 MB gzipped per hourly chunk.**
   - The pipeline resamples to ≥ 20 s spacing, then applies Ramer–Douglas–Peucker in 3D (horizontal tolerance starts at 150 m, vertical at 100 ft). In the air it keeps a sample at least every 480 s.
   - If a chunk is over budget, it doubles the tolerance and retries (max 4 times). After that it drops aircraft below 1,000 ft on the ground, and finally fails the build.
@@ -143,7 +144,7 @@ Version 2 stores one column per field, with the aircraft's own fields once per a
   "arr": { "ap": "KDEN", "t": 1760238000, "conf": "inferred" },
   "km": 1430,
   "maxAltFt": 37000,
-  "hours": [3, 4, 5]                   // track chunks that contain this flight
+  "hours": [3, 4, 5]                   // track chunks that contain this flight, heard or out of range
 }
 ```
 Airports are inferred as the nearest airport in `ref/airports.json` (OurAirports `large_airport`, or `medium_airport` with `scheduled_service=yes`) within 5 km of the first or last point below 3,000 ft AGL. Otherwise `ap` is null and `conf` is `"unknown"`.

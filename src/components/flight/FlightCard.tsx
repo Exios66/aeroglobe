@@ -191,7 +191,7 @@ function Card({ flight: loaded }: { flight: Flight }) {
 }
 
 /** How the position on the globe is known: observed, or worked out. */
-function StateLine({ live: { state, sample, time, observed }, simulated }: { live: LiveSample; simulated: boolean }) {
+function StateLine({ live: { state, sample, time, report }, simulated }: { live: LiveSample; simulated: boolean }) {
   const clock = useSettingsStore((store) => store.settings.clock);
   const at = (ms: number) => `${formatClock(ms, clock)} ${clockZone(clock, ms)}`;
   if (state === 'projected' && sample) {
@@ -202,14 +202,17 @@ function StateLine({ live: { state, sample, time, observed }, simulated }: { liv
       </p>
     );
   }
-  if (!observed) return <p className="mt-2 max-md:mt-0.5 text-muted">Time of observation unknown</p>;
+  if (report === null && state !== 'absent') return <p className="mt-2 max-md:mt-0.5 text-muted">Time of observation unknown</p>;
+  const later = report !== null && report > time;
   if (state === 'absent') {
     return (
       <div className="mt-2">
         <p className="text-muted">{`Not on the globe at ${at(time)}`}</p>
-        <Button className="mt-2" onClick={() => useUiStore.getState().seek(observed[1])}>
-          {`Go to ${formatClock(observed[1], clock)}, when it was last ${simulated ? 'flying' : 'seen'}`}
-        </Button>
+        {report !== null && (
+          <Button className="mt-2" onClick={() => useUiStore.getState().seek(report)}>
+            {`Go to ${formatClock(report, clock)}, when it was ${later ? 'next' : 'last'} ${simulated ? 'flying' : 'seen'}`}
+          </Button>
+        )}
       </div>
     );
   }
@@ -217,7 +220,7 @@ function StateLine({ live: { state, sample, time, observed }, simulated }: { liv
   const words = {
     observed: `Observed at ${at(time)}`,
     crossing: `Out of range, estimated at ${at(time)}`,
-    held: time > observed[1] ? `Last observed at ${at(observed[1])}` : `First observed at ${at(observed[0])}`,
+    held: `${later ? 'Next' : 'Last'} observed at ${at(report!)}`,
   }[state as 'observed' | 'crossing' | 'held'];
   return (
     <p className="mt-2 max-md:mt-0.5 flex items-center gap-2 text-recorded">

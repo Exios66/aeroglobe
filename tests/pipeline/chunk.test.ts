@@ -93,7 +93,7 @@ describe('buildHour', () => {
     expect(result.aircraft).toBe(1);
   });
 
-  it('does not overlap ground and flight runs and preserves their metadata', () => {
+  it('keeps ground and flight runs apart within an hour and preserves their metadata', () => {
     const segmented = seg('turnaround');
     const chunk = hourOf(buildHour([segmented], DAY0, 9, opts).json);
     for (const entry of chunk.a) {
@@ -114,16 +114,36 @@ describe('buildHour', () => {
     const h0 = hourOf(buildHour([input], DAY0, 0, opts).json);
     const h1 = hourOf(buildHour([input], DAY0, 1, opts).json);
     expect(h0.a[0].points.map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3600]);
-    expect(h1.a[0].points.map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3610]);
+    expect(h1.a[0].points.map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3600, DAY0 + 3610]);
   });
 
-  it('holds a flight that was out of range for the whole hour, by its reports on either side, but no parked aircraft', () => {
-    for (const ground of [false, true]) {
+  it('keeps the same reports on either side of a border in both files, however coarse each is', () => {
+    const input = noisy('border', false, 3);
+    input.track.points = input.track.points.map((p, i) => ({ ...p, t: DAY0 + 1800 + i * 30 }));
+    const coarse = { ...opts, simplify: scale(DEFAULT_SIMPLIFY, 4) };
+    const [h0, h1] = [0, 1].map((h) => hourOf(buildHour([input], DAY0, h, coarse).json).a[0].points.map((p) => p.t - DAY0));
+    expect(h0.slice(-2)).toEqual([3570, 3600]);
+    expect(h1.slice(0, 2)).toEqual([3570, 3600]);
+  });
+
+  it('has a landing across a border in both files', () => {
+    const input = noisy('landing', false, 3);
+    input.track.points = input.track.points.slice(0, 4)
+      .map((p, i) => ({ ...p, t: DAY0 + 3510 + i * 60, ground: i > 1, altFt: i > 1 ? null : 900 }));
+    input.flightOf = Int32Array.from([0, 0, -1, -1]);
+    const [h0, h1] = [0, 1].map((h) => hourOf(buildHour([input], DAY0, h, opts).json).a);
+    expect(h0.map((entry) => entry.points.map((p) => [p.t - DAY0, p.altFt]))).toEqual([[[3510, 900], [3570, 900], [3630, null]]]);
+    expect(h1.map((entry) => entry.points.map((p) => [p.t - DAY0, p.altFt]))).toEqual([[[3570, 900], [3630, null], [3690, null]]]);
+  });
+
+  it('holds a flight that was out of range for the whole hour, by its reports on either side, and one parked in silence, which is not counted', () => {
+    for (const [ground, stayed] of [[false, false], [true, true], [true, false]]) {
       const input = noisy('ocean', ground, 1);
-      input.track.points = input.track.points.slice(0, 2).map((p, i) => ({ ...p, t: DAY0 + 3000 + i * 9000 }));
+      input.track.points = input.track.points.slice(0, 2).map((p, i) => ({ ...p, t: DAY0 + 3000 + i * 9000, lat: 40 + (stayed ? 0 : i), lon: -100 }));
       input.flightOf = input.flightOf.slice(0, 2);
-      const { a } = hourOf(buildHour([input], DAY0, 1, opts).json);
-      expect(a.map((entry) => entry.points.map((p) => p.t - DAY0))).toEqual(ground ? [] : [[3000, 12_000]]);
+      const hour = buildHour([input], DAY0, 1, opts);
+      expect(hourOf(hour.json).a.map((entry) => entry.points.map((p) => p.t - DAY0))).toEqual(ground && !stayed ? [] : [[3000, 12_000]]);
+      expect(hour.aircraft).toBe(ground ? 0 : 1);
     }
   });
 

@@ -87,6 +87,11 @@ describe('segmentFlights', () => {
     expect(result.flights[0]).toMatchObject({ km: 222, maxAltFt: 2000, hours: [0, 1] });
   });
 
+  it('lists the hours a flight crossed out of range, since their files hold it too', () => {
+    const input = track([point(3000, 35_000, { lon: 0, gsKt: 460 }), point(13_000, 35_000, { lon: 21, gsKt: 460 })]);
+    expect(segmentFlights(input, FIXTURE_DATE, noAirports, new Set()).flights.map((f) => f.hours)).toEqual([[0, 1, 2, 3]]);
+  });
+
   it('normal: one flight KORD to KDEN', () => {
     const { flights } = seg('normal');
     expect(flights).toHaveLength(1);

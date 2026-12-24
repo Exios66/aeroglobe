@@ -42,6 +42,8 @@ interface Picture {
   total: number;
   /** Aircraft in the data. Some are not on the globe: not heard from yet, or no longer. */
   loaded: number;
+  /** How many of those have a report of their own within `range`. In a full day others only cross it, out of range. */
+  heard: number;
   /** Unix milliseconds on the clock; null before the first tick. */
   time: number | null;
   range: TimeWindow | null;
@@ -50,7 +52,7 @@ interface Picture {
 }
 
 /** What the globe is showing, in words; `projected` is set once the clock passes the recording. */
-export function describePicture({ source, stale, shown, total, loaded, time, range, clock, now }: Picture): {
+export function describePicture({ source, stale, shown, total, loaded, heard, time, range, clock, now }: Picture): {
   text: string;
   projected: string | null;
   note: string | null;
@@ -60,10 +62,9 @@ export function describePicture({ source, stale, shown, total, loaded, time, ran
   const observed = range ? Math.min(range.recordedEnd, time ?? range.recordedEnd) : time;
   const when = observed === null ? '' : ` on ${formatDay(observed, clock)} at ${formatClockWithZone(observed, clock)}`;
   const partial = shown === total && total < loaded;
-  // A file of a whole day holds everyone heard at any time in its hour.
   const hourly = partial && range !== null && range.recordedEnd - range.start > HALF_HOUR_MS;
   const recorded = hourly
-    ? `${count} on the globe, of ${number(loaded)} recorded by ${sourceName(source)} in the hour from ${formatClockWithZone(range.start, clock)} on ${formatDay(range.start, clock)}`
+    ? `${count} on the globe. ${sourceName(source)} recorded ${number(heard)} in the hour from ${formatClockWithZone(range.start, clock)} on ${formatDay(range.start, clock)}`
     : `${partial ? `${count} on the globe, of ${number(loaded)}` : `${count},`} recorded by ${sourceName(source)}${when}`;
   const kind = sourceKind(source, stale, range?.recordedEnd ?? time, now);
   const { missingHours } = splitSource(source);

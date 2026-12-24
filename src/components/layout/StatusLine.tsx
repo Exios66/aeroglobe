@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { useMissingFromLink, type MissingFromLink } from '../../hooks/useShareLink';
 import { useTraffic } from '../../hooks/useTraffic';
 import { shouldPollApi } from '../../services/api';
 import { useSettingsStore, useUiStore } from '../../store';
+import type { TimeWindow } from '../../sim/timeWindow';
+import type { Flight } from '../../types/flight';
 import { formatDay } from '../../utils/format';
 import { Button } from '../ui/Button';
 import { describePicture } from './describePicture';
@@ -14,6 +17,16 @@ function describeMissing({ part, value }: MissingFromLink): string {
   return `The aircraft in the link, ${value.toUpperCase()}, is not among these`;
 }
 
+/** How many aircraft have a report in the recording's own time, and not only before and after it. */
+function heardIn(flights: Iterable<Flight>, range: TimeWindow | null): number {
+  let heard = 0;
+  for (const { track, lastContact } of flights) {
+    const within = (seconds: number) => !range || (seconds * 1000 >= range.start && seconds * 1000 <= range.recordedEnd);
+    if (track?.length ? track.some((point) => within(point.timestamp)) : within(lastContact)) heard += 1;
+  }
+  return heard;
+}
+
 /** One sentence saying exactly what the globe shows: how many aircraft, whose data, and when. */
 export function StatusLine() {
   const { source, stale, isLoading, error, retry } = useFeed();
@@ -22,6 +35,8 @@ export function StatusLine() {
   const range = useUiStore((state) => state.timeWindow);
   const missing = useMissingFromLink((state) => state.missing);
   const clock = useSettingsStore((state) => state.settings.clock);
+
+  const heard = useMemo(() => heardIn(loaded.values(), range), [loaded, range]);
 
   const failure = error && (
     <div role="alert" className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -40,7 +55,7 @@ export function StatusLine() {
   }
 
   const { text, projected, note } = describePicture({
-    source, stale, shown: flights.length, total, loaded: loaded.size, time: time?.getTime() ?? null, range, clock,
+    source, stale, shown: flights.length, total, loaded: loaded.size, heard, time: time?.getTime() ?? null, range, clock,
   });
   return (
     <>

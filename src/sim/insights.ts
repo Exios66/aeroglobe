@@ -3,7 +3,7 @@ import type { AirlineRow, AirportRow } from '../services/staticData';
 import type { Flight, FlightTrackPoint } from '../types/flight';
 import { flightAtTime } from '../utils/playback';
 import { DEG, distanceM, fromNormal, toNormal } from './geodesy';
-import { between, SILENCE_LIMIT_S, stretchesOf } from './silence';
+import { between, SILENCE_LIMIT_S, stretchesOf, type Between } from './silence';
 import { daylightAt, subsolarPoint, type Daylight } from './solar';
 import { PROJECTION_HORIZON_S, type TimeWindow } from './timeWindow';
 
@@ -23,6 +23,8 @@ const KERNEL_M = 130_000;
 /** Aircraft within this distance of the peak belong to the busiest area. */
 export const BUSIEST_RADIUS_M = 300_000;
 const NAMING_RADIUS_M = 160_000;
+/** An operator's three letters and a flight number, as against a private aircraft's registration. */
+const AIRLINE_CALLSIGN = /^[A-Z]{3}\d/;
 /** The tour runs the clock ten times as fast, so this is three minutes to read it in. */
 const FOLLOW_S = 1800;
 
@@ -54,6 +56,8 @@ export interface SkyInsights {
   daylit: DaylitFlight | null;
   busiest: BusiestArea | null;
   northAtlantic: number;
+  /** How many of those were out of range, between two reports. */
+  northAtlanticUnheard: number;
 }
 
 /**
@@ -64,12 +68,15 @@ export function openingTime({ start, recordedEnd, end }: TimeWindow): number {
   return end > recordedEnd && end - recordedEnd >= Math.min(PROJECTION_HORIZON_S * 1000, recordedEnd - start) ? recordedEnd : start;
 }
 
-/** Whether a time falls in a silence that leaves open where the aircraft was. */
-function lostAt(track: FlightTrackPoint[], seconds: number): boolean {
+/** The silence a time falls in, if it is long enough for the aircraft to be out of range, and the report nearest to it. */
+function silenceAt(track: FlightTrackPoint[], seconds: number): { kind: Between; nearest: number; away: boolean } | null {
   const next = track.findIndex((point) => point.timestamp >= seconds);
-  if (next < 1) return false;
+  if (next < 1) return null;
   const [before, after] = [track[next - 1], track[next]];
-  return Math.min(seconds - before.timestamp, after.timestamp - seconds) > SILENCE_LIMIT_S && between(before, after) === 'unknown';
+  const kind = between(before, after);
+  if (kind === 'followed') return null;
+  const nearest = seconds - before.timestamp <= after.timestamp - seconds ? before.timestamp : after.timestamp;
+  return { kind, nearest, away: Math.abs(seconds - nearest) > SILENCE_LIMIT_S };
 }
 
 /** Aircraft in the air at a time, placed where they were then. Those silent too long to be on the globe are left out. */
@@ -81,8 +88,11 @@ export function airborneAt(flights: Iterable<Flight>, timeMs: number): Flight[] 
     const first = flight.track?.[0]?.timestamp ?? flight.lastContact;
     const last = flight.track?.[flight.track.length - 1]?.timestamp ?? flight.lastContact;
     if (first - seconds > SILENCE_LIMIT_S || seconds - last > SILENCE_LIMIT_S) continue;
-    if (lostAt(flight.track ?? [], seconds)) continue;
-    const then = flightAtTime(flight, time);
+    const silence = silenceAt(flight.track ?? [], seconds);
+    const lost = silence?.kind === 'unknown';
+    if (lost && silence.away) continue;
+    // As on the globe, it is held at the nearer report when nothing is known of the time between the two.
+    const then = flightAtTime(flight, lost ? new Date(silence.nearest * 1000) : time);
     // The flag describes the last observation; before that, the altitude tells when it was down.
     const flying = seconds < last && (flight.track?.length ?? 0) > 1 ? (then.baroAltitude ?? 0) > 0 : !flight.onGround;
     if (flying) airborne.push(then);
@@ -142,11 +152,11 @@ export function daylitFlight(airborne: Flight[], timeMs: number, airlines: Map<s
   return { flight, operator: operatorName(flight, airlines)!, fastest: flight === fastestFlight(inDaylight) };
 }
 
-export function northAtlanticCount(airborne: Flight[]): number {
+export function overNorthAtlantic(airborne: Flight[]): Flight[] {
   const { west, east, south, north } = NORTH_ATLANTIC;
   return airborne.filter(({ longitude, latitude }) => (
     longitude >= west && longitude <= east && latitude >= south && latitude <= north
-  )).length;
+  ));
 }
 
 /**
@@ -206,13 +216,15 @@ export function busiestArea(airborne: Flight[], airports: Iterable<AirportRow> =
 }
 
 /**
- * Names a place after the airport nearest its centre with the most low traffic around it, so a
- * metropolis is not called by the airfield that happens to be closest.
+ * Names a place after the city whose airports have the most low airline traffic around them, so a
+ * metropolis is not called by the airfield that happens to be closest or has the most private flights.
  */
 function nameArea(centre: [number, number], near: Flight[], airports: Iterable<AirportRow>): string | null {
-  const low = near.filter((flight) => (flight.baroAltitude ?? 0) < 4_000);
+  const allLow = near.filter((flight) => (flight.baroAltitude ?? 0) < 4_000);
+  const airlinesLow = allLow.filter((flight) => AIRLINE_CALLSIGN.test(flight.callsign ?? ''));
+  const low = airlinesLow.length ? airlinesLow : allLow;
+  const scores = new Map<string, number>();
   let closest: { city: string; distance: number } | null = null;
-  let busiest: { city: string; score: number } | null = null;
   for (const [, iata, , city, , lat, lon] of airports) {
     if (!iata || !city) continue;
     const distance = distanceM(centre, [lon, lat]);
@@ -221,9 +233,10 @@ function nameArea(centre: [number, number], near: Flight[], airports: Iterable<A
     const score = low.reduce((total, flight) => (
       total + Math.exp(-((distanceM([lon, lat], [flight.longitude, flight.latitude]) / 25_000) ** 2))
     ), 0);
-    if (score >= 1 && (!busiest || score > busiest.score)) busiest = { city, score };
+    scores.set(city, (scores.get(city) ?? 0) + score);
   }
-  return busiest?.city ?? closest?.city ?? null;
+  const [busiest] = [...scores].sort((a, b) => b[1] - a[1]);
+  return busiest?.[1] >= 1 ? busiest[0] : closest?.city ?? null;
 }
 
 /**
@@ -245,6 +258,7 @@ export function skyInsights(
 ): SkyInsights {
   const all = [...flights];
   const airborne = airborneAt(all, timeMs);
+  const atlantic = overNorthAtlantic(airborne);
   return {
     time: timeMs,
     total: all.length,
@@ -254,6 +268,7 @@ export function skyInsights(
     fastest: fastestFlight(airborne),
     daylit: daylitFlight(airborne, timeMs, airlines),
     busiest: busiestArea(airborne, airports),
-    northAtlantic: northAtlanticCount(airborne),
+    northAtlantic: atlantic.length,
+    northAtlanticUnheard: atlantic.filter((flight) => silenceAt(flight.track ?? [], timeMs / 1000)?.away).length,
   };
 }

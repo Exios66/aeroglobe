@@ -58,14 +58,18 @@ export function markHours(points: TrackPoint[]): TrackPoint[] {
 
 type Anchor = (point: TrackPoint) => boolean;
 
-/** Step 1: keep first/last, points spaced >= minSpacingS, ground-state changes, and anchors. */
+/**
+ * Step 1: keep first/last, points spaced >= minSpacingS, ground-state changes, and anchors. In the air it also keeps a
+ * point whose loss would leave more than KEEP_EVERY_S, which includes the last one before a silence.
+ */
 export function resamplePoints(points: TrackPoint[], opts: SimplifyOptions, anchor?: Anchor): TrackPoint[] {
   if (points.length <= 2) return points.slice();
   const out: TrackPoint[] = [points[0]!];
   for (let i = 1; i < points.length - 1; i++) {
     const p = points[i]!;
     const last = out[out.length - 1]!;
-    if (p.t - last.t >= opts.minSpacingS || p.ground !== last.ground || anchor?.(p)) out.push(p);
+    if (p.t - last.t >= opts.minSpacingS || p.ground !== last.ground || anchor?.(p)
+      || (!p.ground && points[i + 1]!.t - last.t > KEEP_EVERY_S)) out.push(p);
   }
   out.push(points[points.length - 1]!);
   return out;

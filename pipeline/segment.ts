@@ -49,6 +49,7 @@ export function segmentFlights(
 ): SegmentedTrack {
   const pts = track.points;
   const dayStart = Date.parse(`${date}T00:00:00Z`) / 1000;
+  const hourOf = (t: number) => Math.min(23, Math.max(0, Math.floor((t - dayStart) / 3600)));
   const flightOf = new Int32Array(pts.length).fill(-1);
   const flights: FlightRecord[] = [];
 
@@ -77,7 +78,8 @@ export function segmentFlights(
       if (k > first) km += haversineKm(pts[k - 1].lat, pts[k - 1].lon, p.lat, p.lon);
       if (p.altFt !== null && p.altFt > maxAltFt) maxAltFt = p.altFt;
       if (cs === null && p.cs) cs = p.cs;
-      hourSet.add(Math.min(23, Math.max(0, Math.floor((p.t - dayStart) / 3600))));
+      // Out of range for a whole hour, the flight is in that hour's file too.
+      for (let h = hourOf(pts[Math.max(first, k - 1)].t); h <= hourOf(p.t); h++) hourSet.add(h);
     }
     const depGround = first > 0 && pts[first - 1].ground;
     const arrGround = j < pts.length && pts[j].ground;

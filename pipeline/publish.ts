@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { SCHEMA_VERSION } from '../shared/dataFormat';
+import { MAX_HOUR_BYTES, SCHEMA_VERSION } from '../shared/dataFormat';
 import type { Catalog } from './types';
 
 const run = promisify(execFile);
@@ -62,7 +62,7 @@ async function exists(p: string): Promise<boolean> {
 
 /**
  * Checks catalog metadata and the presence of reference, time-zone, flights, and all 24 hour files.
- * Compares catalog-reported gzip hour sizes with maxHourBytesGz (default 2,000,000 bytes)
+ * Compares catalog-reported gzip hour sizes with maxHourBytesGz (by default the limit the build keeps to)
  * and flags on-disk files larger than 95,000,000 bytes, symlinks, and catalog paths outside dir;
  * referenced file contents are not validated.
  * Returns detected problems, the catalog day count, and recursive file counts and on-disk byte totals.
@@ -70,7 +70,7 @@ async function exists(p: string): Promise<boolean> {
  * catalog entries can still reject.
  */
 export async function checkDataDir(dir: string, opts: { maxHourBytesGz?: number } = {}): Promise<DataDirCheck> {
-  const max = opts.maxHourBytesGz ?? 2_000_000;
+  const max = opts.maxHourBytesGz ?? MAX_HOUR_BYTES;
   const problems: string[] = [];
   const requireFile = async (file: string, label: string): Promise<void> => {
     const p = inDataDir(dir, file);

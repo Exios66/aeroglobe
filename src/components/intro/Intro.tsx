@@ -44,7 +44,7 @@ export function introCopy(
   const aircraft = `${airborne.toLocaleString('en-GB')} aircraft`;
   const onward = projects
     ? ' Motion from there on is projected from each aircraft’s last heading and speed.'
-    : playing ? ' The day is playing on from there.' : ' Press play to watch it unfold.';
+    : playing ? ' The recording is playing on from there.' : ' Press play to watch it unfold.';
   if (kind === 'live') {
     return {
       headline: `${aircraft} ${airborne === 1 ? 'is' : 'are'} in the sky right now.`,

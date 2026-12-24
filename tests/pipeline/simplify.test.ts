@@ -52,6 +52,13 @@ describe('simplifyTrack', () => {
     expect(simplifyTrack(heard(true), DEFAULT_SIMPLIFY)).toHaveLength(2);
   });
 
+  it('keeps the last report before a silence and the first after it, and makes no silence of its own', () => {
+    const coarse = { minSpacingS: 160, horizM: 1200, vertFt: 800 };
+    const times = (seconds: number[]) => simplifyTrack(seconds.map((t) => pt(t, 40, -100 + t / 3000)), coarse).map((p) => p.t);
+    expect(times([0, 160, 200, 2000, 2040, 2200])).toEqual([0, 200, 2000, 2200]);
+    expect(times([0, 159, 639, 1119])).toEqual([0, 159, 639, 1119]);
+  });
+
   it('keeps the corner of a 90 degree turn', () => {
     const pts: TrackPoint[] = [];
     for (let i = 0; i <= 50; i++) pts.push(pt(i * 30, 40, -100 + i * 0.01));

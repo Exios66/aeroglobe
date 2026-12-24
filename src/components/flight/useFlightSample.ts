@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { PROJECTED, RECORDED, type Fleet, type FlightSample } from '../../sim/fleet';
 import { verticalRate } from '../../sim/phase';
 import { between } from '../../sim/silence';
-import { PROJECTION_HORIZON_S } from '../../sim/timeWindow';
+import { PROJECTION_HORIZON_S, type TimeWindow } from '../../sim/timeWindow';
 import { useFlightStore, useSettingsStore, useUiStore } from '../../store';
 import type { Flight } from '../../types/flight';
 
@@ -14,8 +14,11 @@ export interface LiveSample {
   state: SampleState;
   /** Unix milliseconds. */
   time: number;
-  /** First and last observation, in Unix milliseconds; null when neither is known. */
-  observed: [first: number, last: number] | null;
+  /**
+   * The report in the loaded recording nearest to that time, in Unix milliseconds; for a parked aircraft the one before.
+   * Null when no observation has a time.
+   */
+  report: number | null;
 }
 
 /** The reported state, for the moment before the motion model or the clock is ready. */
@@ -35,24 +38,36 @@ function reported(flight: Flight): FlightSample {
   };
 }
 
-function classify(flight: Flight, sample: FlightSample | null, seconds: number, first: number, last: number): SampleState {
-  if (!sample) return 'absent';
-  if (sample.source === PROJECTED) return 'projected';
-  if (seconds > last || seconds < first) return 'held';
-  const track = flight.track ?? [];
-  const after = track.findIndex((point) => point.timestamp >= seconds);
-  return after > 0 && between(track[after - 1], track[after]) === 'crossing' ? 'crossing' : 'observed';
-}
+const nearest = (times: number[], seconds: number): number | null => times.reduce<number | null>(
+  (best, time) => (best === null || Math.abs(time - seconds) < Math.abs(best - seconds) ? time : best), null,
+);
 
-export function sampleFlight(flight: Flight, fleet: Fleet | null, time: Date | null, project: boolean): LiveSample {
-  const first = flight.track?.[0]?.timestamp ?? flight.lastContact;
-  const last = flight.track?.at(-1)?.timestamp ?? flight.lastContact;
-  const known = Number.isFinite(last) && last > 0;
-  const observed: LiveSample['observed'] = known ? [first * 1000, last * 1000] : null;
-  if (!fleet || !time) return { sample: reported(flight), state: 'observed', time: last * 1000, observed };
+export function sampleFlight(
+  flight: Flight, fleet: Fleet | null, time: Date | null, project: boolean, range: TimeWindow | null = null,
+): LiveSample {
+  const track = flight.track ?? [];
+  const times = (track.length ? track.map((point) => point.timestamp) : [flight.lastContact]).filter((at) => Number.isFinite(at) && at > 0);
+  const milliseconds = (seconds: number | null) => (seconds === null ? null : seconds * 1000);
+  if (!fleet || !time) {
+    const last = times.at(-1) ?? flight.lastContact;
+    return { sample: reported(flight), state: 'observed', time: last * 1000, report: milliseconds(times.at(-1) ?? null) };
+  }
   const seconds = time.getTime() / 1000;
   const sample = fleet.sample(flight.icao24, seconds, { project, horizonS: PROJECTION_HORIZON_S });
-  return { sample, state: classify(flight, sample, seconds, first, last), time: time.getTime(), observed };
+  const live = (state: SampleState, report: number | null) => ({ sample, state, time: time.getTime(), report: milliseconds(report) });
+  if (!sample) {
+    // A track reaches past the loaded hour, but the clock does not.
+    const within = range ? times.filter((at) => at * 1000 >= range.start && at * 1000 <= range.recordedEnd) : times;
+    return live('absent', nearest(within, seconds));
+  }
+  const near = nearest(times, seconds);
+  if (sample.source === PROJECTED) return live('projected', near);
+  const after = track.findIndex((point) => point.timestamp >= seconds);
+  if (near !== seconds && after < 1) return live('held', near);
+  const gap = near !== seconds ? between(track[after - 1], track[after]) : 'followed';
+  if (gap === 'crossing') return live('crossing', near);
+  if (gap === 'unknown') return live('held', near);
+  return gap === 'parked' ? live('held', track[after - 1].timestamp) : live('observed', near);
 }
 
 /** Where the flight is now and how that is known, at the rate the clock is published. */
@@ -60,5 +75,6 @@ export function useFlightSample(flight: Flight): LiveSample {
   const fleet = useFlightStore((state) => state.fleet);
   const time = useUiStore((state) => state.playbackTime);
   const project = useSettingsStore((state) => state.settings.projectMotion);
-  return useMemo(() => sampleFlight(flight, fleet, time, project), [flight, fleet, time, project]);
+  const range = useUiStore((state) => state.timeWindow);
+  return useMemo(() => sampleFlight(flight, fleet, time, project, range), [flight, fleet, time, project, range]);
 }

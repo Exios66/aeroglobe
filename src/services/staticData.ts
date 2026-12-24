@@ -29,18 +29,21 @@ export function clearStaticDataCache(): void {
   fileCache.clear();
 }
 
-async function fetchJson<T>(base: string, file: string, revision = ''): Promise<T> {
+/** Fetches a file once and keeps it as `read` returns it, so that a large one is decoded only once. */
+async function fetchJson<T, R = T>(
+  base: string, file: string, revision = '', read: (content: T) => R = (content) => content as unknown as R,
+): Promise<R> {
   const key = `${base}${file}:${revision}`;
   const cached = fileCache.get(key);
   if (cached && cached.expires > Date.now()) {
     fileCache.delete(key);
     fileCache.set(key, cached);
-    return cached.value as Promise<T>;
+    return cached.value as Promise<R>;
   }
   const value = (async () => {
     const response = await fetch(`${base}${file}`, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${file} request failed with status ${response.status}`);
-    return await response.json() as T;
+    return read(await response.json() as T);
   })();
   fileCache.set(key, { expires: Date.now() + (file === 'catalog.json' ? 60_000 : 15 * 60_000), value });
   while (fileCache.size > MAX_CACHED_FILES) fileCache.delete(fileCache.keys().next().value!);
@@ -172,7 +175,7 @@ export async function fetchChunkStates(base: string, file: string, revision = ''
 
 /** Fetches the per-day flights index. */
 export async function fetchFlightsIndex(base: string, file: string, revision = ''): Promise<FlightRecord[]> {
-  return decodeFlights(await fetchJson<FlightIndex>(base, file, revision));
+  return fetchJson<FlightIndex, FlightRecord[]>(base, file, revision, decodeFlights);
 }
 
 /** Reference rows only add names, so a missing or damaged file must not keep the aircraft away. */

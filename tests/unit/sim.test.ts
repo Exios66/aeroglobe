@@ -135,6 +135,19 @@ describe('Fleet, between observations', () => {
     });
   });
 
+  it('draws no trail back over a silence of which nothing is known', () => {
+    const before = cruise(0, 50, 90, 230, [0, 60]);
+    const after = cruise(8, 50, 90, 230, [9000, 9100, 9200]);
+    const fleet = new Fleet([flight('away', [...before, ...after])]);
+    const trail = (time: number) => {
+      const { position, tail } = fleet.evaluate(time, { project: false, horizonS: 0, tailS: 600 });
+      return Math.hypot(position[0] - tail[0], position[1] - tail[1], position[2] - tail[2]);
+    };
+    expect(trail(8950)).toBe(0);
+    expect(trail(9100) / 23_000).toBeCloseTo(1, 1);
+    expect(trail(60) / 13_800).toBeCloseTo(1, 1);
+  });
+
   it('believes the report of an aircraft seen once', () => {
     const fleet = new Fleet([
       flight('low', cruise(0, 50, 90, 70, [0], 0)),

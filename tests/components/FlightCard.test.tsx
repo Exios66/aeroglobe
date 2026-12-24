@@ -107,6 +107,19 @@ describe('FlightCard', () => {
     expect(useUiStore.getState().playbackTime?.getTime()).toBe((DEP + 600) * 1000);
   });
 
+  it('calls no position observed while nothing is known, and offers a time the loaded hour has', async () => {
+    const again = track.map((point) => ({ ...point, timestamp: point.timestamp + 9000 }));
+    show({ ...delta, track: [...track, ...again].map((point) => ({ ...point, speed: 240, heading: 90 })) }, DEP + 660);
+    act(() => useUiStore.setState({ timeWindow: { start: DEP * 1000, recordedEnd: (DEP + 3600) * 1000, end: (DEP + 3600) * 1000 } }));
+    render(<FlightCard />);
+    expect(screen.getByText('Last observed at 10:10 UTC')).toBeInTheDocument();
+    act(() => useUiStore.setState({ playbackTime: new Date((DEP + 8950) * 1000) }));
+    expect(screen.getByText('Next observed at 12:30 UTC')).toBeInTheDocument();
+    act(() => useUiStore.setState({ playbackTime: new Date((DEP + 7000) * 1000) }));
+    await userEvent.click(screen.getByRole('button', { name: 'Go to 10:10, when it was last seen' }));
+    expect(useUiStore.getState().playbackTime?.getTime()).toBe((DEP + 600) * 1000);
+  });
+
   it('never calls a simulated flight observed', () => {
     show({ ...delta, callsign: 'SIM214', detail: { ...detail, airline: '' } }, DEP + 300);
     render(

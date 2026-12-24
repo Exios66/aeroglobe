@@ -110,12 +110,12 @@ describe('checkDataDir boundaries', () => {
 
   it('accepts the exact hour budget and rejects one byte above it', async () => {
     const day = await addDay('2026-10-12');
-    day.hours[0].bytes = 2_000_000;
+    day.hours[0].bytes = 3_000_000;
     await saveCatalog();
     expect((await checkDataDir(dir)).ok).toBe(true);
     day.hours[0].bytes++;
     await saveCatalog();
-    expect(await checkDataDir(dir)).toMatchObject({ ok: false, problems: ['2026-10-12 hour 0: 2000001 bytes exceeds 2000000'] });
+    expect(await checkDataDir(dir)).toMatchObject({ ok: false, problems: ['2026-10-12 hour 0: 3000001 bytes exceeds 3000000'] });
   });
 
   it('honors a custom compressed-hour budget', async () => {

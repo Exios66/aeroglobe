@@ -71,25 +71,25 @@
         {
           "h": 10,
           "file": "tracks/2026-10-12/10.json",
-          "bytes": 331,
+          "bytes": 342,
           "aircraft": 2
         },
         {
           "h": 11,
           "file": "tracks/2026-10-12/11.json",
-          "bytes": 341,
+          "bytes": 350,
           "aircraft": 3
         },
         {
           "h": 12,
           "file": "tracks/2026-10-12/12.json",
-          "bytes": 336,
+          "bytes": 346,
           "aircraft": 4
         },
         {
           "h": 13,
           "file": "tracks/2026-10-12/13.json",
-          "bytes": 169,
+          "bytes": 184,
           "aircraft": 2
         },
         {

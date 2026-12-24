@@ -9,6 +9,9 @@ export const KEEP_EVERY_S = 480;
 /** Kept reports further apart than this had none between them: the aircraft was out of range. */
 export const SILENT_S = 600;
 
+/** Two reports from the ground closer together than this are from one airport: the aircraft was parked in between. */
+export const ONE_AIRPORT_M = 10_000;
+
 /** The slowest average, as a share of the speeds reported at either end, at which it flew on through the silence. */
 const FLOWN_SHARE = 0.6;
 const MIN_FLYING_MS = 30;

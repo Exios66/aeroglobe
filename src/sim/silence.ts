@@ -1,4 +1,4 @@
-import { flewAcross, SILENT_S } from '../../shared/gaps';
+import { flewAcross, ONE_AIRPORT_M, SILENT_S } from '../../shared/gaps';
 import type { FlightTrackPoint } from '../types/flight';
 import { distanceM } from './geodesy';
 
@@ -7,9 +7,6 @@ import { distanceM } from './geodesy';
  * observation until then, and is projected onward only if the recording stopped before that.
  */
 export const SILENCE_LIMIT_S = 90;
-
-/** Two reports from the ground closer together than this are from one airport. */
-const ONE_AIRPORT_M = 10_000;
 
 /** How the time between two reports in a row is known. */
 export type Between =

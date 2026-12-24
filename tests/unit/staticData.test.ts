@@ -1,5 +1,5 @@
 import { useFilterStore } from '../../src/store/filterStore';
-import { clearStaticDataCache, fetchChunkStates } from '../../src/services/staticData';
+import { clearStaticDataCache, fetchChunkStates, fetchFlightsIndex } from '../../src/services/staticData';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildFlightDetail, dataBaseUrl, hourCounts, latestHour, loadLatestStates, selectHour, type AirportRow, type AirlineRow } from '../../src/services/staticData';
 import { flightsFile, hourFile, staticDataFixtures, stubStaticDataFetch } from '../helpers/staticData';
@@ -215,6 +215,12 @@ describe('loadLatestStates', () => {
     expect(flights.flights).toHaveLength(1);
     const { states } = await loadLatestStates('/data/');
     expect(states[0].detail).toBeUndefined();
+  });
+
+  it('decodes the flights index once, however often the hour changes', async () => {
+    stubStaticDataFetch();
+    const load = () => fetchFlightsIndex('/data/', 'flights/2026-10-12.json', 'r');
+    expect(await load()).toBe(await load());
   });
 
   it('asks for the positions without waiting for the flights index', async () => {

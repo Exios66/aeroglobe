@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AirlineRow, AirportRow } from '../../src/services/staticData';
 import {
-  airborneAt, busiestArea, daylitFlight, fastestFlight, highestFlight, lightSplit, northAtlanticCount, openingTime, skyInsights,
+  airborneAt, busiestArea, daylitFlight, fastestFlight, highestFlight, lightSplit, openingTime, overNorthAtlantic, skyInsights,
   terminatorLongitude,
 } from '../../src/sim/insights';
 import { Fleet, HIDDEN } from '../../src/sim/fleet';
@@ -38,6 +38,23 @@ describe('airborneAt', () => {
       { longitude: 2, latitude: 10, altitude: 9_000, timestamp: S + 100 },
     ];
     expect(airborneAt([flight({ longitude: 2, latitude: 10, track, lastContact: S + 100 })], NOW)[0].longitude).toBeCloseTo(1);
+  });
+
+  it('puts an aircraft where the globe does, across an ocean and next to a silence of which nothing is known', () => {
+    const at = (longitude: number, latitude: number, seconds: number, speed = 240) => (
+      { longitude, latitude, altitude: 11_000, timestamp: S + seconds, speed, heading: 90 }
+    );
+    const all = [
+      flight({ track: [at(-74, 41, -12_000), at(2, 49, 12_000)], lastContact: S + 12_000 }),
+      flight({ track: [at(10, 50, -60), at(12, 50, 9000)], lastContact: S + 9000 }),
+    ];
+    const fleet = new Fleet(all);
+    const placed = airborneAt(all, NOW);
+    expect(placed).toHaveLength(2);
+    for (const { icao24, longitude, latitude } of placed) {
+      const shown = fleet.sample(icao24, S, { project: false, horizonS: 0 })!;
+      expect(distanceM([longitude, latitude], [shown.longitude, shown.latitude])).toBeLessThan(10);
+    }
   });
 
   it('counts the aircraft the globe shows', () => {
@@ -136,6 +153,15 @@ describe('busiestArea', () => {
     expect(distanceM([area.longitude, area.latitude], [-81.4, 28.4])).toBeLessThan(30_000);
   });
 
+  it('names it by airline traffic and by city, not by the airfield with the most private flights', () => {
+    const low = (count: number, longitude: number, latitude: number, callsign: string) => Array.from({ length: count }, () => (
+      flight({ longitude, latitude, baroAltitude: 900, callsign })
+    ));
+    const airports = [airport('BIG', 'Big City', 0, 40), airport('ALS', 'Big City', 1, 40), airport('FLD', 'Fieldtown', 0.5, 40.6)];
+    const sky = [...low(2, 0, 40, 'AAL1'), ...low(2, 1, 40, 'UAL2'), ...low(3, 0.5, 40.6, 'EJA12'), ...low(9, 0.5, 40.6, 'N123AB')];
+    expect(busiestArea(sky, airports)?.city).toBe('Big City');
+  });
+
   it('works across the antimeridian', () => {
     const area = busiestArea([...cluster(179.9, -18, 20), ...cluster(20, 0, 12)])!;
     expect(area.count).toBe(20);
@@ -174,9 +200,16 @@ describe('airborneAt', () => {
 
 describe('counts', () => {
   it('counts the North Atlantic by its bounds', () => {
-    expect(northAtlanticCount([
+    expect(overNorthAtlantic([
       flight({ longitude: -30, latitude: 52 }), flight({ longitude: -6, latitude: 52 }), flight({ longitude: -30, latitude: 20 }),
-    ])).toBe(1);
+    ])).toHaveLength(1);
+  });
+
+  it('says how many of those over the ocean were out of range', () => {
+    const at = (longitude: number, seconds: number) => ({ longitude, latitude: 52, altitude: 11_000, timestamp: S + seconds, speed: 240, heading: 90 });
+    const crossing = flight({ track: [at(-50, -4000), at(-12, 6000)], lastContact: S + 6000 });
+    const heard = flight({ track: [at(-30, -60), at(-29.6, 60)], lastContact: S + 60 });
+    expect(skyInsights([crossing, heard], NOW)).toMatchObject({ northAtlantic: 2, northAtlanticUnheard: 1 });
   });
 
   it('keeps the light counts equal to the airborne count', () => {

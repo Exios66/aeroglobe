@@ -36,7 +36,7 @@ Aircraft at 7,600 m or higher when last heard are easier, because most are in cr
 | 5 min | 1,797 | 711 m (669 to 760) | 6.6 km | 691 m |
 | 60 min | 981 | 82 km (75 to 88) | 262 km | 81 km |
 
-The other ten cuts agree. Their medians for all aircraft are 137 to 143 m after a minute, 1.4 to 2.0 km after 5 minutes and 98 to 117 km after an hour. In every cut the median of straight flight is 2 to 8% lower than the model's up to 5 minutes ahead, and within 3% of it after that.
+The other ten cuts agree. Their medians for all aircraft are 137 to 143 m after a minute, 1.4 to 2.0 km after 5 minutes and 97 to 117 km after an hour. In every cut the median of straight flight is 2 to 8% lower than the model's up to 5 minutes ahead, and within 3% of it after that.
 
 ### Who is left out
 
@@ -52,7 +52,7 @@ Of the 3,629 aircraft in the air at the cut, only those still flying and still h
 
 ## What the test changed
 
-The model used to carry a turn on for several minutes, letting it fade with a time constant of 45 seconds. On these traces that was worse than ignoring the turn. The constant was set again on one group of aircraft, those whose address ends in 0 or 8, and shortened to 10 seconds. On that group it cut the 90th percentile after a minute from 1.6 to 1.4 km. All results on this page come from other aircraft, which had no part in the choice.
+The model used to carry a turn on for several minutes, letting it fade with a time constant of 45 seconds. On these traces that was worse than ignoring the turn. The constant was set again on one group of aircraft, those whose address ends in 0 or 8, and shortened to 10 seconds. On that group it lowered the 90th percentile after a minute from 1.6 to 1.4 km; `evaluation.json` does not hold that trial. All results on this page come from other aircraft, which had no part in the choice.
 
 ## Limits
 

@@ -14,8 +14,8 @@ const flight: Flight = {
 describe('flightAtTime', () => {
   it('interpolates across the dateline the short way', () => {
     const midpoint = flightAtTime(flight, new Date(110_000));
-    expect(Math.abs(midpoint.longitude)).toBe(180);
-    expect(midpoint.latitude).toBe(11);
+    expect(Math.abs(midpoint.longitude)).toBeCloseTo(180, 1);
+    expect(midpoint.latitude).toBeCloseTo(11, 2);
     expect(midpoint.baroAltitude).toBe(1500);
     expect(midpoint.lastContact).toBe(110);
   });

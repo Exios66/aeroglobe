@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { MAX_HOUR_BYTES } from '../shared/dataFormat';
 import { buildDay } from './build';
 import { checkDataDir, publishDataDir, pullDataBranch } from './publish';
 import { downloadTimezones } from './tzDownload';
@@ -27,9 +28,6 @@ const TZ_TOPOLOGY = 'public/geo/timezones.topo.json';
  * detail than a full day: that is what turn and climb rates are measured from.
  */
 const SNAPSHOT_SIMPLIFY = { minSpacingS: 10, horizM: 75, vertFt: 75 };
-
-/** Largest compressed hour file. The busiest hour of the world fits in it with paths true to 300 m. */
-const MAX_HOUR_BYTES = 3_000_000;
 
 /** Resolves a trace source by name (adsblol downloads into workDir, or reads archiveDir), throwing for unknown names. */
 function pickSource(name: string, workDir: string, archiveDir?: string): TraceSource {

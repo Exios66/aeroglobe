@@ -258,7 +258,7 @@ export class Fleet {
       state.certainty[slot] = cursor.projectedS > 0 ? 1 - 0.55 * Math.min(1, cursor.projectedS / options.horizonS)
         : cursor.outOfRange ? OUT_OF_RANGE_CERTAINTY : 1;
 
-      const tailTime = options.tailS > 0 ? Math.max(this.time[this.start[slot]], time - options.tailS) : time;
+      const tailTime = options.tailS > 0 ? this.tailFrom(slot, time, options.tailS) : time;
       if (tailTime < time) {
         this.wantHeading = false;
         this.locate(slot, tailTime, options);
@@ -271,6 +271,18 @@ export class Fleet {
       }
     }
     return state;
+  }
+
+  /** Where in time a trail begins: at most `tailS` back, and never before a silence that says nothing of the way flown. */
+  private tailFrom(slot: number, time: number, tailS: number): number {
+    const last = this.start[slot + 1] - 1;
+    const from = Math.max(this.time[this.start[slot]], time - tailS);
+    if (from >= time) return time;
+    // `locate` has just found the segment, unless the time is past them all.
+    let i = time > this.time[last] ? last : this.hint[slot];
+    if (this.gap[i] === UNKNOWN && this.time[i + 1] - time < time - this.time[i]) return time;
+    for (; this.time[i] > from; i--) if (this.gap[i - 1] === UNKNOWN) return this.time[i];
+    return from;
   }
 
   /** One aircraft at a time in Unix seconds, or null when it is unknown or not shown then. */

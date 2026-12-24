@@ -56,13 +56,13 @@ describe('status line', () => {
     expect(screen.getByText('1 aircraft on the globe, of 2 recorded by OpenSky on 8 Nov 2026 at 18:58 UTC')).toBeInTheDocument();
   });
 
-  it('says that an hour of a full day holds everyone heard during that hour', () => {
+  it('counts for an hour of a full day only those heard in it', () => {
     const start = Date.UTC(2026, 11, 22, 16);
     const { text } = describePicture({
-      source: 'adsblol', stale: false, shown: 5, total: 5, loaded: 9, time: start + 1_800_000, clock: 'utc',
+      source: 'adsblol', stale: false, shown: 5, total: 5, loaded: 9, heard: 8, time: start + 1_800_000, clock: 'utc',
       range: { start, recordedEnd: start + 3_600_000, end: start + 3_600_000 },
     });
-    expect(text).toBe('5 aircraft on the globe, of 9 recorded by adsb.lol in the hour from 16:00 UTC on 22 Dec 2026');
+    expect(text).toBe('5 aircraft on the globe. adsb.lol recorded 8 in the hour from 16:00 UTC on 22 Dec 2026');
   });
 
   it('reports a failed load in plain words and offers a retry', () => {
@@ -122,7 +122,7 @@ describe('header', () => {
 });
 
 describe('describePicture', () => {
-  const base = { stale: false, shown: 5, total: 5, loaded: 5, time: END, range: RANGE, clock: 'utc', now: END + 20_000 } as const;
+  const base = { stale: false, shown: 5, total: 5, loaded: 5, heard: 5, time: END, range: RANGE, clock: 'utc', now: END + 20_000 } as const;
 
   it.each([
     ['opensky', '5 aircraft, live from OpenSky'],
