@@ -6,7 +6,7 @@ Notable changes to AeroGlobe. The format follows [Keep a Changelog](https://keep
 
 ### Added
 
-- Sharp ground up close: near the ground, the satellite style shows Landsat land at 30 m per pixel instead of 500 m, so rivers, fields and city blocks can be made out. It is matched to the colors of the wider picture, and its water comes from that picture, which hides the seams between strips.
+- Sharp ground up close: near the ground, the satellite style shows Landsat land at 30 m per pixel instead of 500 m, so rivers, fields and city blocks can be made out. It is from 1999 and is matched to the colors of the wider picture, and its water comes from that picture, which hides the seams between strips.
 
 ### Changed
 

@@ -13,7 +13,7 @@ Up close, the satellite style also asks NASA's [GIBS](https://nasa-gibs.github.i
 |---|---|
 | `BlueMarble_ShadedRelief_Bathymetry` | The same daylight picture at 500 m per pixel |
 | `VIIRS_CityLights_2012` | City lights at 500 m per pixel |
-| `Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual`, year 2000 | Land at 30 m per pixel. It is about 26 years old, so newer airports, harbors and islands are missing |
+| `Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual`, year 1999 | Land at 30 m per pixel. It is about 27 years old, so newer airports, harbors and islands are missing |
 
 We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS). Landsat imagery courtesy of NASA Goddard Space Flight Center and the U.S. Geological Survey.
 

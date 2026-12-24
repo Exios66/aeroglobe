@@ -266,11 +266,12 @@ const DETAIL_TERRAIN_LEVEL = 4;
 const DETAIL_LEVEL = 8;
 
 /**
- * NASA and the USGS's Landsat picture of the land in 2000, with 30 m pixels. It takes over where the
+ * NASA and the USGS's Landsat picture of the land in 1999, with 30 m pixels. The one for 2000 has dark
+ * stripes over Tokyo, Singapore and elsewhere. It takes over where the
  * 500 m picture runs out: Cesium pairs each terrain level with the imagery level after it.
  */
 const CLOSE = {
-  url: `${GIBS}/Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual/default/2000-12-01/GoogleMapsCompatible_Level12/{z}/{y}/{x}.jpeg`,
+  url: `${GIBS}/Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual/default/1999-12-01/GoogleMapsCompatible_Level12/{z}/{y}/{x}.jpeg`,
   maximumLevel: 12,
   terrainLevel: DETAIL_LEVEL,
 };
@@ -509,7 +510,7 @@ export function createEnvironment(viewer: Viewer): Environment {
             // Near the poles, where the map projection is stretched, a level the sea has too will do.
             const levels = Math.max(0, level - DETAIL_LEVEL);
             const sea = await seaOf(x >> levels, y >> levels, level - levels);
-            return landsatTile(tile, sea, partOfAncestor(x, y, levels, sea?.width ?? 0), theme);
+            return landsatTile(tile, sea, partOfAncestor(x, y, levels, sea?.colour.width ?? 0), theme);
           });
         }, { minimumTerrainLevel: CLOSE.terrainLevel });
       }
