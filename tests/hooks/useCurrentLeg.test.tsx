@@ -8,7 +8,7 @@ import type { Flight } from '../../src/types/flight';
 const T0 = Date.UTC(2026, 9, 12, 12) / 1000;
 const leg = (id: string, cs: string, from: number, to: number): FlightRecord => ({
   id, icao24: 'fa0001', cs, r: null, ty: null, al: null,
-  dep: { ap: 'KJFK', km: 0, t: T0 + from }, arr: { ap: 'KDTW', km: 0, t: T0 + to },
+  dep: { ap: 'KJFK', t: T0 + from, conf: 'ground' }, arr: { ap: 'KDTW', t: T0 + to, conf: 'ground' },
   km: 800, maxAltFt: 35_000, hours: [12],
 });
 const FIRST = leg('one', 'SIM609', 0, 3600);
