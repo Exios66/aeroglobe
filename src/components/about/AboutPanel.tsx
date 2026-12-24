@@ -79,7 +79,7 @@ export function AboutPanel() {
   const isMobile = useIsMobile();
   const days = useUiStore((state) => state.dataDays);
   const { source } = useFeed();
-  const { recorded, simulated, unsure } = dataFacts(days, source);
+  const { recorded, hasSimulated, simulated, unsure } = dataFacts(days, source);
 
   return (
     <Drawer id="about" title="About">
@@ -109,7 +109,7 @@ export function AboutPanel() {
           </Fact>
           <Fact className="text-muted" name={<>Simulated<Mark /></>}>
             {`Generated flights${simulated ? ` for a sample day, ${simulated}` : ', not real ones'}.`}
-            {!simulated && !unsure && ' There are none in this copy.'}
+            {!hasSimulated && !unsure && ' There are none in this copy.'}
           </Fact>
         </dl>
       </Group>

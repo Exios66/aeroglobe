@@ -46,6 +46,19 @@ describe('FlightPoller backoff', () => {
     poller.stop();
   });
 
+  it('fetches nothing while paused, and goes on afterwards', async () => {
+    fetchLiveFlightsMock.mockResolvedValue({ flights: [], source: 'opensky', stale: false, fetchedAt: '' });
+    let paused = true;
+    const poller = new FlightPoller({ onData: vi.fn(), isPaused: () => paused });
+    poller.start(1000);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetchLiveFlightsMock).not.toHaveBeenCalled();
+    paused = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchLiveFlightsMock).toHaveBeenCalledTimes(1);
+    poller.stop();
+  });
+
   it('stops scheduling after stop()', async () => {
     fetchLiveFlightsMock.mockRejectedValue(new Error('down'));
     const poller = new FlightPoller({ onData: vi.fn(), onError: vi.fn() });

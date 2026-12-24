@@ -81,6 +81,11 @@ describe('holdOut', () => {
     expect(trial(fly([0, 24, 31]), FROM_TWO_REPORTS).turnKnown).toBe(false);
   });
 
+  it('still knows of the turn when the projection has touched down by the hidden report', () => {
+    const track = fly([0, 24, 31], { speed: 70, rate: 0.5 }).map((point, i) => ({ ...point, altitude: [180, 15, 0][i] }));
+    expect(trial(track, FROM_TWO_REPORTS).turnKnown).toBe(true);
+  });
+
   it('counts every aircraft it leaves out, by reason', () => {
     const parked = fly([0, 30]);
     parked[0] = { ...parked[0], altitude: 0 };

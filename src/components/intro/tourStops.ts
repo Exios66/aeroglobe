@@ -60,7 +60,7 @@ function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourSt
     };
   }
   const rank = flight === insights.fastest ? 'The fastest aircraft'
-    : `${daylit?.fastest ? 'The' : 'One of the'} fastest aircraft in daylight`;
+    : `The fastest ${daylit?.fastest ? 'aircraft in daylight' : 'flight in daylight with a known operator'}`;
   const wind = (flight.velocity ?? 0) > 285
     ? 'Ground speed includes the wind, and only a strong tailwind makes an airliner this quick.'
     : 'Ground speed includes the wind.';

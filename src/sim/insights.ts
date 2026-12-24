@@ -5,7 +5,7 @@ import { flightAtTime } from '../utils/playback';
 import { SILENCE_LIMIT_S } from './fleet';
 import { DEG, distanceM, fromNormal, toNormal } from './geodesy';
 import { daylightAt, subsolarPoint, type Daylight } from './solar';
-import type { TimeWindow } from './timeWindow';
+import { PROJECTION_HORIZON_S, type TimeWindow } from './timeWindow';
 
 /** Readings above these are transponder errors, not airliners or business jets. */
 const MAX_PLAUSIBLE_M = 15_500;
@@ -54,9 +54,12 @@ export interface SkyInsights {
   northAtlantic: number;
 }
 
-/** The instant a recording opens on: its last observation when a projection follows, else its first. */
-export function openingTime(range: TimeWindow): number {
-  return range.end > range.recordedEnd ? range.recordedEnd : range.start;
+/**
+ * The instant a recording opens on: its last observation when most of what there is to see lies ahead of it, else
+ * its first. Ninety seconds of landings are no reason to skip an hour of recording.
+ */
+export function openingTime({ start, recordedEnd, end }: TimeWindow): number {
+  return end > recordedEnd && end - recordedEnd >= Math.min(PROJECTION_HORIZON_S * 1000, recordedEnd - start) ? recordedEnd : start;
 }
 
 /** Aircraft in the air at a time, placed where they were then. Those silent too long to be on the globe are left out. */

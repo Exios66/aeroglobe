@@ -123,17 +123,39 @@ describe('useFlightData polling gate', () => {
     expect(useUiStore.getState()).toMatchObject({ playbackSpeed: 1, playbackPlaying: true });
   });
 
-  it('asks the API for the past only after a jump there, not because the clock ticks', async () => {
-    const { useFlightData, useUiStore } = await loadHook(API);
-    renderHook(useFlightData);
-    const callbacks = poller.constructor.mock.calls[0][0] as ConstructorParameters<typeof FlightPoller>[0];
-    const past = Date.now() - 3_600_000;
-    act(() => useUiStore.getState().setPlaybackTime(new Date(past)));
-    expect(callbacks.getPlaybackTime?.()).toBeNull();
-    act(() => useUiStore.getState().seek(past));
-    expect(callbacks.getPlaybackTime?.()).toEqual(new Date(past));
-    act(() => useUiStore.getState().seek(Date.now()));
-    expect(callbacks.getPlaybackTime?.()).toBeNull();
+  describe('after a jump to the past', () => {
+    const response = { flights: [flight], source: 'opensky' as const, stale: false, fetchedAt: '2026-10-12T00:00:00Z' };
+    async function live() {
+      const { useFlightData, useUiStore } = await loadHook(API);
+      const { result } = renderHook(useFlightData);
+      const recordedEnd = Date.now() - 180_000;
+      act(() => useUiStore.setState({ timeWindow: { start: recordedEnd - 600_000, recordedEnd, end: recordedEnd } }));
+      return { result, recordedEnd, ui: useUiStore, poll: poller.constructor.mock.calls[0][0] as ConstructorParameters<typeof FlightPoller>[0] };
+    }
+
+    it('stops polling, and drops an answer already on its way', async () => {
+      const { result, recordedEnd, ui, poll } = await live();
+      act(() => ui.getState().setPlaybackTime(new Date(recordedEnd - 300_000)));
+      expect(poll.isPaused?.()).toBe(false); // The clock reported its own progress: nobody asked for the past.
+      act(() => ui.getState().seek(recordedEnd - 300_000));
+      expect(poll.isPaused?.()).toBe(true);
+      act(() => poll.onData(response));
+      expect(result.current.flights).toEqual([]);
+    });
+
+    it.each([
+      ['the user returns to the end', (ui: typeof import('../../src/store').useUiStore, end: number) => ui.getState().seek(end)],
+      ['the clock runs to the end', (ui: typeof import('../../src/store').useUiStore, end: number) => ui.getState().setPlaybackTime(new Date(end))],
+    ])('goes on live once %s, however old that end has become', async (_, comeBack) => {
+      const { result, recordedEnd, ui, poll } = await live();
+      act(() => ui.getState().seek(recordedEnd - 300_000));
+      act(() => comeBack(ui, recordedEnd));
+      expect(poll.isPaused?.()).toBe(false);
+      act(() => poll.onData(response));
+      expect(result.current.flights).toEqual([flight]);
+      expect(ui.getState().seekRequest?.past).toBe(false);
+      expect(Date.now() - ui.getState().playbackTime!.getTime()).toBeLessThan(10_000);
+    });
   });
 
   it('stays live after a jump to the present, however long ago that was', async () => {
@@ -143,7 +165,7 @@ describe('useFlightData polling gate', () => {
     const now = Date.now();
     act(() => useUiStore.getState().seek(now - 5_000));
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 600_000);
-    expect(callbacks.getPlaybackTime?.()).toBeNull();
+    expect(callbacks.isPaused?.()).toBe(false);
     clock.mockRestore();
   });
 

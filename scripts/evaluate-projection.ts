@@ -84,8 +84,7 @@ function evaluate(flights: Flight[]) {
     fromOneReport: {
       ...describe(FROM_ONE_REPORT, one),
       airborne: score(one.trials, ALL_METHODS),
-      // Without constant velocity, which is what a projection from one report is.
-      projected: score(one.trials.filter(({ projected }) => projected), ['model', 'heldStill']),
+      projected: score(one.trials.filter(({ projected }) => projected), ALL_METHODS),
     },
     fromTwoReports: {
       ...describe(FROM_TWO_REPORTS, two),
@@ -150,7 +149,7 @@ function printReport({ recording, quality, fromOneReport: one, fromTwoReports: t
   console.log(`\nFROM ONE REPORT: the first report known, the last one hidden, a median of ${one.medianGapS} s later`);
   printExcluded(one.excluded, 'two reports', one.gapS);
   printTable('Every airborne aircraft, held still where the model declines to project. Error in meters.', one.airborne);
-  printTable('Only the aircraft the model projects. From one report the model is constant velocity.', one.projected);
+  printTable('Only the aircraft the model projects. From one report it flies straight on, but an approach stops where it lands.', one.projected);
 
   console.log(`\nFROM TWO REPORTS: aircraft with three, the third hidden, a median of ${two.medianGapS} s later`);
   printExcluded(two.excluded, 'exactly three reports', two.gapS);

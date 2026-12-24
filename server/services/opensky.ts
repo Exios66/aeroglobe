@@ -28,7 +28,6 @@ type OpenSkyResponse = {
 
 type FetchFlightsOptions = {
   bbox?: [number, number, number, number];
-  time?: number;
 };
 
 function mapOpenSkyState(row: OpenSkyStateArray): AircraftState | null {
@@ -64,7 +63,7 @@ function mapOpenSkyState(row: OpenSkyStateArray): AircraftState | null {
   };
 }
 
-function buildUrl({ bbox, time }: FetchFlightsOptions): string {
+function buildUrl({ bbox }: FetchFlightsOptions): string {
   const url = new URL('https://opensky-network.org/api/states/all');
   if (bbox) {
     const [lamin, lomin, lamax, lomax] = bbox;
@@ -74,10 +73,6 @@ function buildUrl({ bbox, time }: FetchFlightsOptions): string {
     url.searchParams.set('lomax', String(lomax));
   }
 
-  if (time) {
-    url.searchParams.set('time', String(time));
-  }
-
   return url.toString();
 }
 
@@ -85,10 +80,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 
 /**
  * Fetches OpenSky states without an account, returning usable aircraft with source 'opensky' and stale false.
- * bbox is [min latitude, min longitude, max latitude, max longitude] in degrees;
- * a nonzero time requests Unix seconds instead of the current feed.
+ * bbox is [min latitude, min longitude, max latitude, max longitude] in degrees.
+ * Only current traffic: OpenSky ignores a requested time without an account.
  * Empty usable results and caught request, timeout, HTTP, or payload errors return sample aircraft
- * with source 'mock' and stale true; the requested bounds/time do not filter that fallback.
+ * with source 'mock' and stale true; the requested bounds do not filter that fallback.
  */
 export async function fetchLiveAircraftStates(
   options: FetchFlightsOptions = {},

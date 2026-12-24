@@ -43,15 +43,6 @@ export function parseBbox(value: string | undefined): BboxParseResult {
   return { status: 'valid', bbox: [latMin, lonMin, latMax, lonMax] };
 }
 
-/** How far ahead of the server's clock a browser's may run, in seconds. */
-const CLOCK_SKEW_S = 300;
-
-/** Whether a `time` query value is a moment OpenSky could answer for: whole Unix seconds, not in the future. */
-function isPastTime(value: string): boolean {
-  const time = Number(value);
-  return /^\d+$/.test(value) && time > 0 && time <= Date.now() / 1000 + CLOCK_SKEW_S;
-}
-
 export const flightsRouter = Router();
 
 flightsRouter.get('/live', async (req, res) => {
@@ -66,14 +57,12 @@ flightsRouter.get('/live', async (req, res) => {
     res.status(400).json({ error: 'Invalid bbox: expected lon1,lat1,lon2,lat2 with min <= max inside their ranges.' });
     return;
   }
-  const rawTime = req.query.time;
-  if (rawTime !== undefined && !(typeof rawTime === 'string' && isPastTime(rawTime))) {
-    res.status(400).json({ error: 'Invalid time: expected whole Unix seconds, not in the future.' });
+  if (req.query.time !== undefined) {
+    res.status(400).json({ error: 'Only current traffic is available: OpenSky gives no past traffic without an account.' });
     return;
   }
-  const time = rawTime === undefined ? undefined : Number(rawTime);
   const bbox = parsed.status === 'valid' ? parsed.bbox : undefined;
-  const cacheKey = `live:${bbox?.join(',') ?? 'global'}:${time ?? 'now'}`;
+  const cacheKey = `live:${bbox?.join(',') ?? 'global'}`;
   const cached = serverCache.get<{
     flights: unknown[];
     source: 'opensky' | 'mock';
@@ -86,7 +75,7 @@ flightsRouter.get('/live', async (req, res) => {
     return;
   }
 
-  const payload = await fetchLiveAircraftStates({ bbox, time });
+  const payload = await fetchLiveAircraftStates({ bbox });
 
   const responseBody = {
     ...payload,

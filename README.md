@@ -19,9 +19,9 @@ Pick an aircraft and fly behind it, or let a motion model carry the whole sky fo
 | | |
 | --- | --- |
 | **Data** | 12,476 real aircraft from the OpenSky Network, recorded on 8 November 2026 |
-| **Accuracy** | 31 seconds ahead, the projected position is within 78 m of the real one for half of the airborne aircraft, and within 540 m for 90%. That matches flying straight on. In turns the model is closer ([how it was measured](docs/evaluation.md)) |
+| **Accuracy** | 31 seconds ahead, the projected position is within 78 m of the real one for half of the airborne aircraft, and within 540 m for 90%. That matches flying straight on. Where two reports already show a turn, the model is usually closer 7 seconds later: a median of 63 m against 104 m ([how it was measured](docs/evaluation.md)) |
 | **Hosting** | Static files only: no server, database or API key |
-| **Tests** | 1,074 automated tests in 90 files, all passing on 24 December 2026 |
+| **Tests** | 1,077 automated tests in 90 files, all passing on 24 December 2026 |
 | **Built with** | TypeScript, React, CesiumJS, WebGL, Node.js, Vitest |
 
 This is a recording, not a live feed. Projected and simulated traffic is always labeled as such.

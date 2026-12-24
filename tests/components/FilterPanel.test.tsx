@@ -114,12 +114,15 @@ describe('FilterPanel', () => {
     const counted = vi.fn();
     const spy = vi.spyOn(filterStore, 'trafficView').mockImplementation((...args) => {
       const view = trafficView(...args);
-      return Object.defineProperty({ ...view, counts: undefined }, 'counts', {
-        get: () => {
-          counted();
-          return view.counts;
-        },
-      }) as unknown as typeof view;
+      // Copied by descriptor: spreading the view would read the counts, and so work them out, right here.
+      const descriptors = Object.getOwnPropertyDescriptors(view);
+      const count = descriptors.counts.get;
+      if (!count) throw new Error('The counts are no longer worked out on demand.');
+      descriptors.counts.get = () => {
+        counted();
+        return count.call(view);
+      };
+      return Object.defineProperties({}, descriptors) as typeof view;
     });
     try {
       useUiStore.setState({ drawer: null });

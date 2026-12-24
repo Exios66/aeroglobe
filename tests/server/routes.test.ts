@@ -50,17 +50,14 @@ describe('API routes', () => {
   });
 
   describe('GET /api/flights/live', () => {
-    it.each(['abc', '-5', '0', '1.5', '1e99', '', '99999999999', '100&time=200'])('refuses time=%s', async (time) => {
+    it.each(['abc', '', '1791774000', '100&time=200'])('refuses time=%s, because only current traffic is available', async (time) => {
       const { status, body } = await get(`/api/flights/live?time=${time}`);
       expect(status).toBe(400);
-      expect(body.error).toMatch(/^Invalid time/);
+      expect(body.error).toMatch(/^Only current traffic/);
       expect(openSky).not.toHaveBeenCalled();
     });
 
-    it('passes a valid time on, and allows for a browser clock that runs a little fast', async () => {
-      const soon = Math.floor(Date.now() / 1000) + 30;
-      expect((await get(`/api/flights/live?time=${soon}`)).status).toBe(200);
-      expect(String(openSky.mock.calls[0][0])).toContain(`time=${soon}`);
+    it('gives current traffic', async () => {
       expect((await get('/api/flights/live')).body).toMatchObject({ source: 'opensky', flights: [{ icao24: '4ca123' }] });
     });
   });

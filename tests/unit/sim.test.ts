@@ -288,10 +288,13 @@ describe('Fleet, past the last observation', () => {
   });
 
   it.each([
-    ['on the runway', 0, 73], ['on short final', 145, 70], ['level on the approach', 760, 90],
-  ])('does not send an aircraft %s on across the country', (_, altitude, speed) => {
+    ['on the runway', 0, 73, 0], ['on short final', 145, 70, SILENCE_LIMIT_S], ['level on the approach', 760, 90, SILENCE_LIMIT_S],
+  ])('does not send an aircraft %s on across the country', (_, altitude, speed, projectableS) => {
     const fleet = new Fleet([flight('a', cruise(51.6, 25.3, 158, speed, [0], altitude))]);
-    expect(fleet.canProject).toBe(false);
+    expect(fleet.projectableS).toBe(projectableS);
+    // The clock runs as far as there is something to see, and no further.
+    const landing = timeWindow(new Fleet([flight('a', cruise(51.6, 25.3, 158, speed, [0, 5], altitude))]), true)!;
+    expect(landing.end - landing.recordedEnd).toBe(projectableS * 1000);
     expect(fleet.sample('a', SILENCE_LIMIT_S, OPTIONS)!.source).toBe(altitude > 0 ? PROJECTED : RECORDED);
     expect(fleet.sample('a', SILENCE_LIMIT_S + 1, OPTIONS)).toBeNull();
   });

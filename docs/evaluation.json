@@ -56,16 +56,22 @@
     "projected": [
       { "group": "all", "method": "model", "n": 9749, "medianM": 77.7, "medianIntervalM": [ 76.3, 79.8 ], "p90M": 515, "p95M": 1053, "within500m": 0.898, "within1km": 0.947 },
       { "group": "all", "method": "heldStill", "n": 9749, "medianM": 6091.9, "medianIntervalM": [ 6033.8, 6156.2 ], "p90M": 7785, "p95M": 8175, "within500m": 0.008, "within1km": 0.018 },
+      { "group": "all", "method": "constantVelocity", "n": 9749, "medianM": 77.6, "medianIntervalM": [ 76.3, 79.7 ], "p90M": 512, "p95M": 1049, "within500m": 0.899, "within1km": 0.947 },
       { "group": "below 3,000 m", "method": "model", "n": 2976, "medianM": 99.6, "medianIntervalM": [ 93.5, 105.3 ], "p90M": 966, "p95M": 1443, "within500m": 0.815, "within1km": 0.906 },
       { "group": "below 3,000 m", "method": "heldStill", "n": 2976, "medianM": 2141.5, "medianIntervalM": [ 2087.7, 2213.3 ], "p90M": 4163, "p95M": 4491, "within500m": 0.009, "within1km": 0.038 },
+      { "group": "below 3,000 m", "method": "constantVelocity", "n": 2976, "medianM": 98.1, "medianIntervalM": [ 93, 104.7 ], "p90M": 959, "p95M": 1432, "within500m": 0.816, "within1km": 0.907 },
       { "group": "3,000 to 7,600 m", "method": "model", "n": 1742, "medianM": 81.5, "medianIntervalM": [ 76.7, 85.4 ], "p90M": 392, "p95M": 844, "within500m": 0.917, "within1km": 0.955 },
       { "group": "3,000 to 7,600 m", "method": "heldStill", "n": 1742, "medianM": 5409.5, "medianIntervalM": [ 5298.3, 5485.1 ], "p90M": 6754, "p95M": 7096, "within500m": 0.005, "within1km": 0.006 },
+      { "group": "3,000 to 7,600 m", "method": "constantVelocity", "n": 1742, "medianM": 81.5, "medianIntervalM": [ 76.7, 85.4 ], "p90M": 392, "p95M": 844, "within500m": 0.917, "within1km": 0.955 },
       { "group": "7,600 m and above", "method": "model", "n": 5031, "medianM": 72.4, "medianIntervalM": [ 70.8, 73.7 ], "p90M": 265, "p95M": 594, "within500m": 0.941, "within1km": 0.968 },
       { "group": "7,600 m and above", "method": "heldStill", "n": 5031, "medianM": 7125.7, "medianIntervalM": [ 7100.2, 7155 ], "p90M": 8151, "p95M": 8500, "within500m": 0.009, "within1km": 0.009 },
+      { "group": "7,600 m and above", "method": "constantVelocity", "n": 5031, "medianM": 72.4, "medianIntervalM": [ 70.8, 73.7 ], "p90M": 265, "p95M": 594, "within500m": 0.941, "within1km": 0.968 },
       { "group": "heading changed by 5° or more", "method": "model", "n": 1382, "medianM": 511, "medianIntervalM": [ 466.4, 553.1 ], "p90M": 1582, "p95M": 1954, "within500m": 0.493, "within1km": 0.755 },
       { "group": "heading changed by 5° or more", "method": "heldStill", "n": 1382, "medianM": 2348.4, "medianIntervalM": [ 2149.5, 2551.5 ], "p90M": 6552, "p95M": 7256, "within500m": 0.009, "within1km": 0.055 },
+      { "group": "heading changed by 5° or more", "method": "constantVelocity", "n": 1382, "medianM": 511, "medianIntervalM": [ 466.4, 553.1 ], "p90M": 1572, "p95M": 1943, "within500m": 0.493, "within1km": 0.756 },
       { "group": "heading changed by less than 5°", "method": "model", "n": 8367, "medianM": 67.8, "medianIntervalM": [ 66.3, 69.3 ], "p90M": 215, "p95M": 353, "within500m": 0.965, "within1km": 0.978 },
-      { "group": "heading changed by less than 5°", "method": "heldStill", "n": 8367, "medianM": 6395.4, "medianIntervalM": [ 6348.4, 6434.2 ], "p90M": 7854, "p95M": 8240, "within500m": 0.008, "within1km": 0.011 }
+      { "group": "heading changed by less than 5°", "method": "heldStill", "n": 8367, "medianM": 6395.4, "medianIntervalM": [ 6348.4, 6434.2 ], "p90M": 7854, "p95M": 8240, "within500m": 0.008, "within1km": 0.011 },
+      { "group": "heading changed by less than 5°", "method": "constantVelocity", "n": 8367, "medianM": 67.7, "medianIntervalM": [ 66.3, 69.2 ], "p90M": 214, "p95M": 349, "within500m": 0.966, "within1km": 0.979 }
     ]
   },
   "fromTwoReports": {

@@ -221,9 +221,10 @@ export class Fleet {
     return this.slots.get(icao24) ?? -1;
   }
 
-  /** True when at least one aircraft was still airborne and observed as the recording ended. */
-  get canProject(): boolean {
-    return this.projection.includes(FLY_ON);
+  /** How long, in seconds, a projection past the recording has anything to show: approaches end soon, other flights do not. */
+  get projectableS(): number {
+    if (this.projection.includes(FLY_ON)) return Infinity;
+    return this.projection.includes(LAND) ? SILENCE_LIMIT_S : 0;
   }
 
   /** Evaluates the whole fleet at a time in Unix seconds. The result is overwritten by the next call. */

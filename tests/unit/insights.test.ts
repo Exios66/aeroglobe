@@ -164,4 +164,11 @@ describe('openingTime', () => {
     expect(openingTime({ start: 1, recordedEnd: 5, end: 9 })).toBe(5);
     expect(openingTime({ start: 1, recordedEnd: 5, end: 5 })).toBe(1);
   });
+
+  it('does not skip a long recording for a minute and a half of landings, nor a full hour ahead', () => {
+    const hours = (n: number) => n * 3_600_000;
+    expect(openingTime({ start: 0, recordedEnd: hours(1), end: hours(1) + 90_000 })).toBe(0);
+    expect(openingTime({ start: 0, recordedEnd: 30_000, end: 120_000 })).toBe(30_000);
+    expect(openingTime({ start: 0, recordedEnd: hours(3), end: hours(4) })).toBe(hours(3));
+  });
 });

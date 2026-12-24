@@ -57,7 +57,7 @@ export function SearchBar() {
   const catalog = useCatalogStore();
   const days = useUiStore((state) => state.dataDays);
   const selectedDay = useUiStore((state) => state.selectedDataDay);
-  const { isLoading } = useFeed();
+  const { isLoading, retry } = useFeed();
   const units = useSettingsStore((state) => state.settings.units);
   const onePanel = useOnePanel();
   const examples = useMemo(
@@ -87,7 +87,9 @@ export function SearchBar() {
     const ui = useUiStore.getState();
     // The opening title describes the day that is about to leave.
     ui.setIntroOpen(false);
-    ui.setSelectedDataDay(simulatedDay.date);
+    // Already chosen but not on the globe: it failed to load, and choosing it again would change nothing.
+    if (ui.selectedDataDay === simulatedDay.date) retry();
+    else ui.setSelectedDataDay(simulatedDay.date);
   };
   const openingDay = isLoading && simulatedDay !== undefined && simulatedDay.date === selectedDay;
 
@@ -208,7 +210,7 @@ export function SearchBar() {
       empty = { message: `No flights from ${from.code} to ${to.code} on this day.`, hint: 'You can look at either airport instead.' };
     } else {
       empty = {
-        message: 'This recording is too short to show routes.',
+        message: 'No routes are available for this recording.',
         hint: simulatedDay ? 'The simulated day has routes, but not every pair.' : 'You can look at either airport instead.',
       };
     }

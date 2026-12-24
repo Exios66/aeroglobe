@@ -63,6 +63,12 @@ describe('AboutPanel', () => {
     expect(states(show('snapshot', [RECORDED]))).toContain('Generated flights, not real ones. There are none in this copy');
   });
 
+  it('does not deny simulated traffic that comes in no days', () => {
+    const text = states(show('mock'));
+    expect(text).toContain('Generated flights, not real ones.');
+    expect(text.match(/There are none in this copy/g)).toHaveLength(1);
+  });
+
   it('describes live traffic, which comes in no days', () => {
     expect(states(show('opensky'))).toContain('real aircraft by OpenSky.');
   });

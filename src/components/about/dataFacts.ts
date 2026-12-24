@@ -4,7 +4,9 @@ import { sourceKind, sourceName } from '../layout/describePicture';
 interface DataFacts {
   /** Who collected the recorded positions and when, such as "by OpenSky on 8 Nov 2026". */
   recorded: string | null;
-  /** Which days were generated, such as "12 Oct 2026". */
+  /** Whether any of the aircraft are generated. */
+  hasSimulated: boolean;
+  /** Which days were generated, such as "12 Oct 2026". Null for simulated traffic that comes in no days. */
   simulated: string | null;
   /** Nothing has loaded, or a source is unknown, so nothing may be said to be missing. */
   unsure: boolean;
@@ -27,6 +29,7 @@ export function dataFacts(days: { date: string; source: string }[], feedSource: 
     recorded: collectors.length
       ? `by ${collectors.join(' and ')}${recordedDays.length ? ` on ${listDays(recordedDays)}` : ''}`
       : null,
+    hasSimulated: sources.some((source) => kindOf(source) === 'simulated'),
     simulated: simulatedDays.length ? listDays(simulatedDays) : null,
     unsure: sources.some((source) => kindOf(source) === 'unknown'),
   };

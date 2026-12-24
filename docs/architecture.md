@@ -35,7 +35,7 @@ Picking uses the same sizes that were drawn, so what looks clickable is clickabl
 
 | Part | Rule |
 | --- | --- |
-| Between reports | Cubic Hermite curves through the reported positions, with the reported speed and heading |
+| Between reports | Cubic Hermite curves through the reported positions, each curve's direction set by the positions around it. Reported speed and heading are blended separately |
 | Bank angle | From the curve's sideways acceleration, up to 30° |
 | After the last report | A great circle. The turn rate fades over 45 seconds and the climb rate over 4 minutes |
 | Limits | One hour and a ceiling of 13,100 m. A descent from higher up ends at 450 m |

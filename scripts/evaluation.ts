@@ -9,8 +9,9 @@
  * figures after the change are not an independent check of it.
  *
  * - From one report: the model sees the first report only. Every aircraft with two or more reports can take
- *   part, and the gap is about half a minute. One report shows no turn and no climb, so here the model IS
- *   constant velocity along a great circle. A good result says nothing about how it handles turns.
+ *   part, and the gap is about half a minute. One report shows no turn and no climb, so here the model
+ *   is constant velocity along a great circle, except that an approach stops where it lands. A good result says
+ *   nothing about how it handles turns.
  * - From two reports: aircraft with exactly three. The model sees two and predicts the third, about seven
  *   seconds later. This is the only test of the turn model, and it is short.
  *
@@ -119,7 +120,8 @@ function runTrial(icao24: string, known: FlightTrackPoint[], hidden: FlightTrack
     altitudeM: last.altitude,
     headingChangeDeg: Math.abs(headingDelta(last.heading ?? 0, hidden.heading ?? 0)),
     projected: predicted.source === PROJECTED,
-    turnKnown: predicted.bankDeg !== 0,
+    // Read at the last known report: a projection that has touched down by the hidden one has leveled its wings.
+    turnKnown: fleet.sample(icao24, last.timestamp, { project: true, horizonS: 3600 })?.bankDeg !== 0,
     errorM: {
       model: distanceM([predicted.longitude, predicted.latitude], truth),
       heldStill: distanceM(positionOf(last), truth),

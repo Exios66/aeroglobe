@@ -4,7 +4,8 @@ import { fetchLiveFlights, type LiveFlightsResponse } from './api';
 type FlightPollerCallbacks = {
   onData: (response: LiveFlightsResponse) => void;
   onError?: (error: Error) => void;
-  getPlaybackTime?: () => Date | null;
+  /** While true, nothing is fetched and the loaded traffic stays. */
+  isPaused?: () => boolean;
 };
 
 export class FlightPoller {
@@ -47,9 +48,12 @@ export class FlightPoller {
   }
 
   private async poll(): Promise<void> {
+    if (this.callbacks.isPaused?.()) {
+      this.scheduleNext(this.currentDelayMs);
+      return;
+    }
     try {
-      const playbackTime = this.callbacks.getPlaybackTime?.() ?? null;
-      const response = await fetchLiveFlights(playbackTime);
+      const response = await fetchLiveFlights();
       this.currentDelayMs = FLIGHT_POLL_INTERVAL_MS;
       this.callbacks.onData(response);
       this.scheduleNext(this.currentDelayMs);

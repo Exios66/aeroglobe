@@ -28,7 +28,7 @@ interface UiStoreState {
   setPlaybackTime: (value: Date | null) => void;
   /**
    * A clock jump asked for by the UI, as opposed to the clock reporting its own progress. It is
-   * `past` if it went well behind the present, for which the API is asked for past traffic.
+   * `past` if it went well behind the present, which holds back live updates.
    */
   seekRequest: { time: number; past: boolean } | null;
   /** Moves the clock, in Unix milliseconds. */

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FeedValue } from '../../src/components/layout/feed';
 import { SearchBar } from '../../src/components/search/SearchBar';
 import { useGlobeApi, type GlobeApi } from '../../src/globe/globeApi';
 import { useShortcuts } from '../../src/hooks/useShortcuts';
@@ -22,8 +23,9 @@ const aircraft = (icao24: string, callsign: string) => ({
   velocity: 240, trueTrack: 90, onGround: false, lastContact: 1,
 });
 
-function setup() {
-  render(<QueryClientProvider client={new QueryClient()}><SearchBar /></QueryClientProvider>);
+function setup(feed?: Parameters<typeof FeedValue>[0]['value']) {
+  const bar = feed ? <FeedValue value={feed}><SearchBar /></FeedValue> : <SearchBar />;
+  render(<QueryClientProvider client={new QueryClient()}>{bar}</QueryClientProvider>);
   return { user: userEvent.setup(), input: screen.getByRole('combobox', { name: 'Search flights, routes and airports' }) };
 }
 
@@ -133,13 +135,13 @@ describe('SearchBar', () => {
     const days = [{ date: '2026-11-08', source: 'opensky' }, { date: '2026-10-12', source: 'simulated' }];
     const near: FlightRecord = { ...record, dep: { ...record.dep, ap: null }, arr: { ...record.arr, ap: null }, km: 5 };
 
-    it('says that a short recording has no routes, and opens the simulated day with the same text', async () => {
+    it('says when a recording has no routes, and opens the simulated day with the same text', async () => {
       useCatalogStore.setState({ records: [near], dayDate: '2026-11-08' });
       useUiStore.setState({ dataDays: days });
       const { user, input } = setup();
       await user.type(input, 'ord-den');
       const option = await screen.findByRole('option', { name: /Open the simulated day/ });
-      expect(screen.getByText('This recording is too short to show routes.', { selector: 'p:not([role])' })).toBeInTheDocument();
+      expect(screen.getByText('No routes are available for this recording.', { selector: 'p:not([role])' })).toBeInTheDocument();
       expect(screen.queryByRole('group', { name: 'Did you mean' })).not.toBeInTheDocument();
       await user.click(option);
       expect(useUiStore.getState().selectedDataDay).toBe('2026-10-12');
@@ -148,11 +150,21 @@ describe('SearchBar', () => {
       expect(await screen.findByRole('option', { name: /UAL99/ })).toBeInTheDocument();
     });
 
+    it('loads the simulated day again when it is chosen but failed to load', async () => {
+      useCatalogStore.setState({ records: [near], dayDate: '2026-11-08' });
+      useUiStore.setState({ dataDays: days, selectedDataDay: '2026-10-12' });
+      const retry = vi.fn();
+      const { user, input } = setup({ source: 'snapshot', stale: false, isLoading: false, error: 'failed', retry });
+      await user.type(input, 'ord-den');
+      await user.click(await screen.findByRole('option', { name: /Open the simulated day/ }));
+      expect(retry).toHaveBeenCalledTimes(1);
+    });
+
     it('offers no simulated day when there is none', async () => {
       useCatalogStore.setState({ records: [near] });
       const { user, input } = setup();
       await user.type(input, 'ord-den');
-      expect(await screen.findByText('This recording is too short to show routes.', { selector: 'p:not([role])' })).toBeInTheDocument();
+      expect(await screen.findByText('No routes are available for this recording.', { selector: 'p:not([role])' })).toBeInTheDocument();
       expect(screen.queryByRole('option', { name: /simulated/ })).not.toBeInTheDocument();
     });
 
