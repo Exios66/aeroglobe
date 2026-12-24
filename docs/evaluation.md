@@ -43,7 +43,7 @@ This comparison favors the turn model. The pipeline keeps a middle report only i
 
 ## What the test changed
 
-The first run showed that the model was *worse* than constant velocity in the tail: its 90th percentile was 1,197 m against 522 m. The cause was a rule that froze aircraft close to landing where they were last seen. They now carry on along their course for up to 90 seconds: down at their own rate of descent, on the standard 3° slope if there is only one report to go by, or level if their reports show them level. The 90th percentile fell to 540 m.
+The first run showed that the model was *worse* than constant velocity in the tail: its 90th percentile was 1,197 m against 522 m. The cause was a rule that froze aircraft close to landing where they were last seen. They now carry on along their course for up to 90 seconds: down at their own rate of descent, on the standard 3° slope if their reports are too few or too close together to tell, or level if their reports show them level. The 90th percentile fell to 540 m.
 
 The slope is a standard figure and was not fitted. Even so, the rule was changed after looking at these aircraft, so the new figures are not an independent check of it.
 
@@ -53,7 +53,7 @@ The slope is a standard figure and was not fitted. Even so, the rule was changed
 | --- | ---: | --- |
 | Aircraft | 12,476 | |
 | Position reports | 24,692 | |
-| Aircraft with a single report | 1,506 | Projected from it. Left out of this test |
+| Aircraft with a single report | 1,506 | Left out of this test. 989 had gone silent and are not shown; 328 were still flying and are projected |
 | Silent for more than 90 seconds at the end | 989 | Not shown at the end, and not projected |
 | Reported speed above 350 m/s | 29 reports | The speed is treated as missing |
 | Steps between reports that imply more than 350 m/s | 58 of 12,216 | Drawn as reported. The cause is not established |

@@ -75,6 +75,10 @@ const AIRLINER_APPROACH_FLOOR_M = 950;
 const AIRLINER_MS = 56.6;
 /** The standard approach slope, for an aircraft about to land whose own rate of descent is not known. */
 const APPROACH_SLOPE = Math.tan(3 * DEG);
+/** Height change below which two reports count as level: two 25 ft steps. */
+const LEVEL_M = 16;
+/** Over at least this long, a change below LEVEL_M is under 1 m/s, so it shows level flight and not a short gap. */
+const LEVEL_GAP_S = 16;
 const MIN_FLYING_MS = 30;
 /** Faster reports are errors, usually from an aircraft whose satellite navigation is being jammed. */
 const MAX_SPEED_MS = 350;
@@ -84,7 +88,6 @@ const NO_PROJECTION = 0;
 const FLY_ON = 1;
 const STAY_PARKED = 2;
 const LAND = 3;
-
 /** Working result of one evaluation. A single instance is reused to avoid garbage per aircraft. */
 interface Cursor {
   source: number;
@@ -319,7 +322,7 @@ export class Fleet {
     if (dt > 0 && dt <= MAX_CURVED_GAP_S) {
       const climbed = altitude[last] - altitude[previous];
       // One 25 ft quantum over a short gap is noise, not a climb.
-      this.lastVertical[slot] = Math.abs(climbed) < 16 ? 0 : Math.max(-25, Math.min(25, climbed / dt));
+      this.lastVertical[slot] = Math.abs(climbed) < LEVEL_M ? 0 : Math.max(-25, Math.min(25, climbed / dt));
     }
     // Only headings that were reported, not those filled in below, are steady enough to show a turn.
     const firstTurnRate = last > first ? this.turnRate(first) : 0;
@@ -363,6 +366,21 @@ export class Fleet {
     this.settledNormal.set(cursor.n, slot * 3);
     // A quarter turn of the globe further on is the direction of travel, as a unit vector.
     this.settledDirection.set(advance(cursor.n, cursor.heading, (Math.PI / 2) * EARTH_RADIUS_M).normal, slot * 3);
+  }
+
+  /**
+   * Vertical speed on an approach whose last two reports show no clear change: measured from a report far enough
+   * back to tell, 0 if that shows it level, or the standard slope if there is no such report.
+   */
+  private approachRate(slot: number, last: number): number {
+    for (let i = last - 1; i >= this.start[slot]; i--) {
+      const dt = this.time[last] - this.time[i];
+      if (dt > MAX_CURVED_GAP_S) break;
+      if (dt < LEVEL_GAP_S) continue;
+      const climbed = this.altitude[last] - this.altitude[i];
+      return climbed > -LEVEL_M ? 0 : Math.max(-25, climbed / dt);
+    }
+    return -this.speed[last] * APPROACH_SLOPE;
   }
 
   /** Rate of turn from observation `i` to the next, in degrees per second; 0 where it is not known. */
@@ -516,9 +534,7 @@ export class Fleet {
     const start = this.altitude[last];
     let landed = false;
     if (mode === LAND) {
-      // Two reports at one height are a measurement: that aircraft is flying level, not descending unseen.
-      const measured = last > this.start[slot] && this.time[last] - this.time[last - 1] <= MAX_CURVED_GAP_S;
-      if (vertical === 0 && !measured) vertical = -this.speed[last] * APPROACH_SLOPE;
+      vertical ||= this.approachRate(slot, last);
       const downS = vertical < 0 ? -start / vertical : Infinity;
       landed = dt >= downS;
       dt = Math.min(dt, downS);

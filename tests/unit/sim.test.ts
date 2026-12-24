@@ -321,6 +321,17 @@ describe('Fleet, past the last observation', () => {
     expect(fleet.sample('a', 32 + SILENCE_LIMIT_S, OPTIONS)).toBeNull();
   });
 
+  it.each([
+    // A normal descent stays within the noise over a second, so the last two reports alone cannot call it level.
+    ['by the standard slope when its reports are a second apart', [0, 1], [122, 114], -72 * Math.tan(Math.PI / 60)],
+    ['by an earlier report when the last two are close', [0, 23, 31], [945, 792, 785], -160 / 31],
+  ])('brings an approach down %s', (_, times, altitudes, rate) => {
+    const track = cruise(-0.4, 51.5, 90, 72, times).map((point, i) => ({ ...point, altitude: altitudes[i] }));
+    const fleet = new Fleet([flight('a', track)]);
+    const last = altitudes.length - 1;
+    expect(fleet.sample('a', times[last] + 10, OPTIONS)!.altitudeM).toBeCloseTo(altitudes[last] + 10 * rate, 0);
+  });
+
   it('takes the descent rate of an approach from its reports when there are two', () => {
     const track = cruise(-0.4, 51.5, 90, 70, [0, 20], 400).map((point, i) => ({ ...point, altitude: 400 - i * 120 }));
     const fleet = new Fleet([flight('a', track)]);
