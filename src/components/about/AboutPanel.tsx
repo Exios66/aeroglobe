@@ -102,6 +102,7 @@ export function AboutPanel() {
         <dl>
           <Fact className="text-recorded" name={<>Recorded<Mark /></>}>
             {`Positions received from real aircraft${recorded ? ` ${recorded}` : ''}.`}
+            {recorded && ' One that crosses an ocean out of range is drawn fainter, between the reports at either end.'}
             {!recorded && !unsure && ' There are none in this copy.'}
           </Fact>
           <Fact className="text-projected" name={<>Projected<Mark hatched /></>}>

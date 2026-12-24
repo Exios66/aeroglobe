@@ -1,14 +1,12 @@
 import { useMemo } from 'react';
 import { PROJECTED, RECORDED, type Fleet, type FlightSample } from '../../sim/fleet';
 import { verticalRate } from '../../sim/phase';
+import { between } from '../../sim/silence';
 import { PROJECTION_HORIZON_S } from '../../sim/timeWindow';
 import { useFlightStore, useSettingsStore, useUiStore } from '../../store';
 import type { Flight } from '../../types/flight';
 
-/** Observations further apart than this leave the path between them open to doubt. */
-const LONG_GAP_S = 180;
-
-export type SampleState = 'observed' | 'between' | 'held' | 'projected' | 'absent';
+export type SampleState = 'observed' | 'crossing' | 'held' | 'projected' | 'absent';
 
 export interface LiveSample {
   /** Null when the aircraft is not on the globe at this time. */
@@ -43,7 +41,7 @@ function classify(flight: Flight, sample: FlightSample | null, seconds: number, 
   if (seconds > last || seconds < first) return 'held';
   const track = flight.track ?? [];
   const after = track.findIndex((point) => point.timestamp >= seconds);
-  return after > 0 && track[after].timestamp - track[after - 1].timestamp > LONG_GAP_S ? 'between' : 'observed';
+  return after > 0 && between(track[after - 1], track[after]) === 'crossing' ? 'crossing' : 'observed';
 }
 
 export function sampleFlight(flight: Flight, fleet: Fleet | null, time: Date | null, project: boolean): LiveSample {

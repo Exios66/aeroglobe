@@ -100,6 +100,20 @@ describe('extremes', () => {
     expect(daylitFlight([night, named], NOW, new Map())).toBeNull();
   });
 
+  it('passes over a faster flight that is about to go out of range', () => {
+    const airlines = new Map<string, AirlineRow>([['AAL', ['AAL', 'AA', 'American Airlines', 'AMERICAN']]]);
+    const [longitude, latitude] = subsolarPoint(NOW);
+    const heardFor = (seconds: number, over: Partial<Flight>) => flight({
+      longitude, latitude, lastContact: NOW / 1000 + seconds, ...over,
+      track: Array.from({ length: seconds / 200 + 1 }, (_, i) => ({
+        longitude, latitude, altitude: 11_000, timestamp: NOW / 1000 + i * 200, speed: 280, heading: 0,
+      })),
+    });
+    const leaving = heardFor(400, { callsign: 'AAL1', velocity: 300 });
+    const staying = heardFor(3000, { callsign: 'AAL2', velocity: 280 });
+    expect(daylitFlight([leaving, staying], NOW, airlines)).toMatchObject({ flight: staying, fastest: false });
+  });
+
   it('has no winner among implausible readings only', () => {
     expect(highestFlight([flight({ baroAltitude: 40_000 })])).toBeNull();
   });

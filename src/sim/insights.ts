@@ -3,7 +3,7 @@ import type { AirlineRow, AirportRow } from '../services/staticData';
 import type { Flight, FlightTrackPoint } from '../types/flight';
 import { flightAtTime } from '../utils/playback';
 import { DEG, distanceM, fromNormal, toNormal } from './geodesy';
-import { between, SILENCE_LIMIT_S } from './silence';
+import { between, SILENCE_LIMIT_S, stretchesOf } from './silence';
 import { daylightAt, subsolarPoint, type Daylight } from './solar';
 import { PROJECTION_HORIZON_S, type TimeWindow } from './timeWindow';
 
@@ -23,6 +23,8 @@ const KERNEL_M = 130_000;
 /** Aircraft within this distance of the peak belong to the busiest area. */
 export const BUSIEST_RADIUS_M = 300_000;
 const NAMING_RADIUS_M = 160_000;
+/** The tour runs the clock ten times as fast, so this is three minutes to read it in. */
+const FOLLOW_S = 1800;
 
 export interface BusiestArea {
   longitude: number;
@@ -119,12 +121,23 @@ export function fastestFlight(airborne: Flight[]): Flight | null {
   return best(airborne, (flight) => flight.baroAltitude! >= MIN_HEIGHT_AT_SPEED_M, (flight) => flight.velocity!);
 }
 
+/** Those that go on being heard for a while, or until the recording ends, so that a camera can follow them. */
+function followable(airborne: Flight[], timeMs: number): Flight[] {
+  const endOf = (flight: Flight) => flight.track?.at(-1)?.timestamp ?? flight.lastContact;
+  const recordedEnd = airborne.reduce((latest, flight) => Math.max(latest, endOf(flight)), 0);
+  const until = Math.min(timeMs / 1000 + FOLLOW_S, recordedEnd - SILENCE_LIMIT_S);
+  return airborne.filter((flight) => {
+    const heard = stretchesOf(flight.track ?? []).find(({ points }) => points[points.length - 1].timestamp * 1000 >= timeMs);
+    return heard ? !heard.crossing && heard.points[heard.points.length - 1].timestamp >= until : endOf(flight) >= until;
+  });
+}
+
 /** The fastest flight of a known operator in full daylight, where there is something to see behind it. */
 export function daylitFlight(airborne: Flight[], timeMs: number, airlines: Map<string, AirlineRow>): DaylitFlight | null {
   const inDaylight = airborne.filter(({ longitude, latitude, baroAltitude }) => (
     daylightAt(longitude, latitude, baroAltitude ?? 0, timeMs) === 'day'
   ));
-  const flight = fastestFlight(inDaylight.filter((candidate) => operatorName(candidate, airlines)));
+  const flight = fastestFlight(followable(inDaylight.filter((candidate) => operatorName(candidate, airlines)), timeMs));
   if (!flight) return null;
   return { flight, operator: operatorName(flight, airlines)!, fastest: flight === fastestFlight(inDaylight) };
 }

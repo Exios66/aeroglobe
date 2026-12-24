@@ -10,7 +10,7 @@ Pick an aircraft and fly behind it, or let a motion model carry the whole sky fo
 [![Case study](https://img.shields.io/badge/Case_study-read-0A66C2?style=flat-square)](https://exios66.github.io/resume/projects/aeroglobe.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-555555?style=flat-square)](LICENSE)
 
-[![Thousands of aircraft over the Americas and Europe at dusk, colored by altitude](docs/screenshots/globe.jpg)](https://exios66.github.io/aeroglobe/)
+[![Thousands of aircraft over North America in daylight, colored by altitude, with night over the Pacific](docs/screenshots/globe.jpg)](https://exios66.github.io/aeroglobe/)
 
 </div>
 
@@ -21,7 +21,7 @@ Pick an aircraft and fly behind it, or let a motion model carry the whole sky fo
 | **Data** | A full day of real traffic: 54,860 aircraft heard by adsb.lol on 22 December 2026 |
 | **Accuracy** | When the recording is cut off, half of the aircraft are within 143 m of their real position a minute later and within 1.5 km after 5 minutes. After an hour it is 105 km. That matches flying straight on ([how it was measured](docs/evaluation.md)) |
 | **Hosting** | Static files only: no server, database or API key |
-| **Tests** | 1,113 automated tests in 91 files, all passing on 24 December 2026 |
+| **Tests** | 1,114 automated tests in 91 files, all passing on 24 December 2026 |
 | **Built with** | TypeScript, React, CesiumJS, WebGL, Node.js, Vitest |
 
 This is a recording, not a live feed. Projected and simulated traffic is always labeled as such.
@@ -36,7 +36,7 @@ This is a recording, not a live feed. Projected and simulated traffic is always 
 
 | | |
 | --- | --- |
-| ![An airliner seen from behind in daylight, with its instruments beside it](docs/screenshots/chase.jpg) | ![Northern Europe at night, with city lights and aircraft](docs/screenshots/europe.jpg) |
+| ![A flight from London to New York seen from behind off New England, with its instruments beside it](docs/screenshots/chase.jpg) | ![Northern Europe at night, with city lights and aircraft](docs/screenshots/europe.jpg) |
 
 ## How it works
 

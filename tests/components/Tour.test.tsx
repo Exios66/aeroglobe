@@ -61,7 +61,7 @@ describe('tour stops', () => {
     expect(alone).toMatchObject({ flight: 'ab271f', title: 'The fastest aircraft in daylight, AAL1440' });
     expect(alone.body).toContain('This American Airlines flight was doing 579 kt');
     expect(stopFor([...FLIGHTS, american, aircraft('a2d023', { callsign: 'N280YB', velocity: 300 })]).title)
-      .toBe('The fastest flight in daylight with a known operator, AAL1440');
+      .toBe('A fast flight in daylight, AAL1440');
     expect(stopFor([american]).title).toBe('The fastest aircraft, AAL1440');
   });
 

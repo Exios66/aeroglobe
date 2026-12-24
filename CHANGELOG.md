@@ -18,6 +18,7 @@ Notable changes to AeroGlobe. The format follows [Keep a Changelog](https://keep
 - The data format is version 2: hour files are about a quarter smaller at the same accuracy, and the flight index is half the size. Data made by an earlier version must be built again.
 - An hour file may be up to 3 MB compressed.
 - `npm run build` keeps the recording in `public/data/` unless `DATA_SOURCE=snapshot` asks for a new one.
+- The tour follows a flight that stays in range, and the header says which hour of the day is loaded.
 - City lights are dimmer over a continent, so the aircraft above them stand out.
 - The license names Jack J. Burleson.
 

@@ -82,7 +82,7 @@ describe('FlightCard', () => {
     show({ ...delta, track: whole }, DEP + 3600);
     render(<FlightCard />);
     const card = screen.getByRole('dialog');
-    expect(card).toHaveTextContent('Estimated between two reports, 11:00 UTC');
+    expect(card).toHaveTextContent('Out of range, estimated at 11:00 UTC');
     expect(card).toHaveTextContent('Altitude over timeRecordedOut of range');
     expect(card).toHaveTextContent('35,000ft');
   });
