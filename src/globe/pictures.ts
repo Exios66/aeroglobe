@@ -78,97 +78,62 @@ const LANDSAT_TONE = LANDSAT_CURVE.map(({ gain, gamma }) => (
   Float32Array.from({ length: 256 }, (_, value) => 255 * gain * (value / 255) ** gamma)
 ));
 
-/**
- * How surely a Landsat pixel is water. Water returns next to no red, and is either nearly black or has
- * some blue in it, which forest and slopes in shade have not. Silty water returns more red, but is
- * bluer than plants and darker than snow in shade. Haze over forest looks the same, so silt counts
- * only as far as `near`, how close known water is.
- */
-export function landsatWater(r: number, g: number, b: number, near: number): number {
-  const brightest = Math.max(g, b);
-  const red = r / (brightest + 6);
-  const blue = b / (g + 1);
-  const clear = clamp01((0.44 - red) / 0.16) * Math.max(clamp01((blue - 0.38) / 0.16), clamp01((30 - brightest) / 6));
-  const mostRed = 0.74 + 0.08 * clamp01((blue - 0.74) / 0.08);
-  const silty = clamp01((mostRed - red) / 0.1) * clamp01((blue - 0.62) / 0.08) * clamp01((120 - brightest) / 20);
-  const murky = clamp01((0.62 - red) / 0.1) * clamp01((blue - 0.5) / 0.1) * clamp01((140 - brightest) / 20);
-  return Math.max(clear, Math.max(silty, murky) * near);
-}
-
-/** How surely a Landsat pixel is ground, rather than cloud, ice, haze or silt: plants, or sand that is not white. */
-function plainLand(r: number, g: number, b: number): number {
-  const warmest = Math.max(r, g);
-  return clamp01((r / (g + 1) - 0.5) / 0.15) * clamp01((warmest / (b + 1) - 1.15) / 0.15) * clamp01((225 - warmest) / 25);
-}
-
-/** What the Blue Marble says of the water in a tile. Both pictures have four channels and the same size. */
+/** What is known of the water in a tile. Both pictures have four channels and the tile's size. */
 export interface Sea {
   /** The colour of the water, carried on over the land beside it. */
   colour: Uint8ClampedArray;
-  /** Red: water here. Green: 0 far from any water, 128 beside it, 255 well out at sea. Blue: water or a dark lake. */
+  /** Red: water on the map of water. Green: 0 far from any water, 128 at its edge, 255 well out in it. */
   mask: Uint8ClampedArray;
 }
 
-/** A Landsat pixel with no picture. Compression leaves a few levels of noise in the black. */
-const BLANK = 6;
-/** Blank ground is looked for in squares this many pixels across, so that a black lake is not taken for it. */
-const BLANK_CELL = 32;
+/** A Landsat pixel at or below this has no picture. Compression leaves a little noise in the black. */
+const BLANK = 12;
 
-/** Marks the squares of a tile where all the land of the Blue Marble is blank in Landsat, and those beside them. */
-function unphotographed(pixels: Uint8ClampedArray, mask: Uint8ClampedArray | undefined, size: number): Uint8Array {
-  const across = Math.ceil(size / BLANK_CELL);
-  const blank = new Uint16Array(across * across);
-  const land = new Uint16Array(across * across);
-  for (let i = 0; i < size * size; i++) {
-    const cell = Math.floor(Math.floor(i / size) / BLANK_CELL) * across + Math.floor((i % size) / BLANK_CELL);
-    if (mask && mask[i * 4 + 2] > 127) continue;
-    land[cell] += 1;
-    if (Math.max(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]) <= BLANK) blank[cell] += 1;
-  }
-  const marked = new Uint8Array(across * across);
-  for (let y = 0; y < across; y++) {
-    for (let x = 0; x < across; x++) {
-      const cell = y * across + x;
-      if (!land[cell] || blank[cell] < land[cell] * 0.9) continue;
-      for (let v = Math.max(0, y - 1); v <= Math.min(across - 1, y + 1); v++) {
-        for (let u = Math.max(0, x - 1); u <= Math.min(across - 1, x + 1); u++) marked[v * across + u] = 1;
-      }
-    }
-  }
-  return marked;
+/**
+ * How surely a pixel is water, from Landsat's infrared picture (bands 7, 4 and 3 as red, green and blue).
+ * Water takes in infrared whatever is in it: silt and shallows stay below 30 where plants, soil, concrete
+ * and haze return 80 and more. Deep shade in the mountains is as dark, so it needs known water nearby.
+ */
+export function infraredWater(band7: number, band4: number, near: number): number {
+  return clamp01((62 - Math.max(band7, band4)) / 25) * near;
 }
 
 /**
- * Grades a square Landsat tile in place. Its land is drawn over the water of the Blue Marble, because
- * Landsat's own was photographed in strips on different days, with cloud and ice, and the strips show.
- * Where Landsat has no picture, or the water is not known, the tile is left transparent.
+ * Grades a Landsat tile in place. Its land is drawn over the water of the Blue Marble, because Landsat's
+ * own was photographed in strips on different days, with cloud and ice, and the strips show. The tile is
+ * left transparent where Landsat has no picture or the water is not known. Without the infrared picture,
+ * the map of water alone decides.
  */
-export function landsatGrade(theme: Theme): (pixels: Uint8ClampedArray, sea: Sea | null) => void {
+export function landsatGrade(theme: Theme): (pixels: Uint8ClampedArray, infrared: Uint8ClampedArray | null, sea: Sea | null) => void {
   const land = landTone(theme);
-  return (pixels, sea) => {
-    const size = Math.round(Math.sqrt(pixels.length / 4));
-    const across = Math.ceil(size / BLANK_CELL);
-    const missing = unphotographed(pixels, sea?.mask, size);
+  return (pixels, infrared, sea) => {
     for (let i = 0; i < pixels.length; i += 4) {
       const red = pixels[i];
       const green = pixels[i + 1];
       const blue = pixels[i + 2];
-      const n = i / 4;
-      if (Math.max(red, green, blue) <= BLANK * 2 && !(sea && sea.mask[i] > 127)
-        && missing[Math.floor(Math.floor(n / size) / BLANK_CELL) * across + Math.floor((n % size) / BLANK_CELL)]) {
+      const band7 = infrared ? infrared[i] : 255;
+      const band4 = infrared ? infrared[i + 1] : 255;
+      const band3 = infrared ? infrared[i + 2] : 255;
+      const known = sea ? sea.mask[i] / 255 : 0;
+      // Where strips of Landsat meet, some channels stop short of the others.
+      const brightest = Math.max(band7, band3);
+      const torn = infrared !== null && brightest > 90 && Math.min(red, green, blue) < brightest * 0.35;
+      const blank = torn || Math.max(red, green, blue) <= BLANK;
+      if (blank && known < 0.5) {
         pixels[i + 3] = 0;
         continue;
       }
       const toSea = sea ? sea.mask[i + 1] / 127.5 : 0;
-      let water = landsatWater(red, green, blue, clamp01(toSea * 3));
-      if (sea) {
-        const { mask } = sea;
-        const dark = clamp01((64 - Math.max(red, green, blue)) / 16);
-        const hazy = clamp01((blue / Math.max(1, red, green) - 1.04) / 0.08);
-        water = Math.max(water, Math.max(dark, hazy) * (mask[i] / 255), (1 - plainLand(red, green, blue)) * clamp01(toSea - 1));
+      let water = known;
+      if (infrared) {
+        // Out at sea everything is water but green islands: the rest is cloud, ice or a passing ship.
+        const plants = clamp01((band4 - band7 - 15) / 20) * clamp01((band4 - band3) / 20);
+        water = Math.max(infraredWater(band7, band4, clamp01(toSea * 2)), clamp01(toSea - 1) * (1 - plants));
       }
-      // Snow stays white: the fitted curves would turn it khaki.
-      const snow = clamp01((Math.min(red, green, blue) - 130) / 60) * clamp01((40 - (Math.max(red, green, blue) - Math.min(red, green, blue))) / 20);
+      // Snow is bright in all but band 7. It keeps its own colour: the fitted curves would turn it khaki.
+      const snow = infrared
+        ? clamp01((band3 - band7 - 40) / 60) * clamp01((band4 - 60) / 60)
+        : clamp01((Math.min(red, green, blue) - 130) / 60);
       const r = LANDSAT_TONE[0][red] + (red * 0.98 - LANDSAT_TONE[0][red]) * snow;
       const g = LANDSAT_TONE[1][green] + (green * 0.98 - LANDSAT_TONE[1][green]) * snow;
       const b = LANDSAT_TONE[2][blue] + (blue * 0.98 - LANDSAT_TONE[2][blue]) * snow;
@@ -177,14 +142,13 @@ export function landsatGrade(theme: Theme): (pixels: Uint8ClampedArray, sea: Sea
         const ground = land(c === 0 ? r : c === 1 ? g : b, luma, c);
         pixels[i + c] = sea ? ground + (sea.colour[i + c] - ground) * water : ground;
       }
-      if (!sea) pixels[i + 3] = 255 * (1 - water);
     }
   };
 }
 
-/** Pixels of the Blue Marble, about 500 m each, from the shore to open water and to where nothing is near the sea. */
-const OFFSHORE = 3;
-const INLAND = 40;
+/** Pixels of the map of water, about 600 m each, from the shore to open water and to where no water is near. */
+const OFFSHORE = 2;
+const INLAND = 4;
 
 /** Distance in pixels from each pixel to the nearest one where `is` holds, counted along rows, columns and diagonals up to `most`. */
 function distanceTo(is: (n: number) => boolean, size: number, most: number): Uint8Array {
@@ -202,8 +166,15 @@ function distanceTo(is: (n: number) => boolean, size: number, most: number): Uin
   return far;
 }
 
-/** Splits a square Blue Marble tile into the mask of its water and, on transparency, the graded water itself. */
-export function splitSea(pixels: Uint8ClampedArray, size: number, theme: Theme): { water: Uint8ClampedArray; mask: Uint8ClampedArray } {
+/**
+ * Splits a square Blue Marble tile into the graded colour of its water, on transparency, and the mask
+ * that `Sea` describes. `map` is the same tile of the map of water, which is opaque where there is any;
+ * without it, water is told by its colour.
+ */
+export function splitSea(
+  pixels: Uint8ClampedArray, map: Uint8ClampedArray | null, size: number, theme: Theme,
+): { water: Uint8ClampedArray; mask: Uint8ClampedArray } {
+  const { deep, shelf } = DAY[theme];
   const water = Uint8ClampedArray.from(pixels);
   const mask = new Uint8ClampedArray(pixels.length);
   dayGrade(theme)(water);
@@ -211,21 +182,22 @@ export function splitSea(pixels: Uint8ClampedArray, size: number, theme: Theme):
     const r = pixels[i];
     const g = pixels[i + 1];
     const b = pixels[i + 2];
-    // Nearly black is a lake, or the gap at the date line: both take the plain colour underneath.
-    const brightest = Math.max(r, g, b);
-    const lit = brightest >= 15;
-    const shallow = brightest >= 28 && g > r * 1.25 + 8 && b > g * 0.8;
-    const wet = marbleWater(r, g, b);
-    const open = lit && (wet > 0.9 || shallow);
-    water[i + 3] = open ? 255 : 0;
-    mask[i] = open ? 255 : 0;
-    // Black rivers and lakes are a neutral or bluish dark, where forest is green.
-    mask[i + 2] = open || wet > 0.5 || (brightest < 45 && (g < r * 1.2 + 3 || b > g * 0.7)) ? 255 : 0;
+    // How far the water is from blue and turquoise: silt, weed or a coast in the same pixel. Dark green
+    // counts in full, because the compression of these tiles shifts its colour from one to the next.
+    const murk = clamp01(Math.max((r * 1.25 + 8 - g) / 12, (g * 0.8 - b) / 12, (100 - b) / 30));
+    const wet = map ? map[i + 3] > 127 : marbleWater(r, g, b) > 0.9 || murk < 0.5;
+    // Each pixel is coloured from itself alone, so that the tiles meet without a seam.
+    const depth = clamp01((b - 48) / 95);
+    for (let c = 0; c < 3; c++) water[i + c] += (deep[c] + (shelf[c] - deep[c]) * depth - water[i + c]) * murk;
+    water[i + 3] = wet ? 255 : 0;
+    mask[i] = wet ? 255 : 0;
     mask[i + 3] = 255;
   }
-  const toWater = distanceTo((n) => mask[n * 4 + 2] > 0, size, INLAND);
+  const toWater = distanceTo((n) => mask[n * 4] > 0, size, INLAND);
   const toLand = distanceTo((n) => mask[n * 4] === 0, size, OFFSHORE);
   for (let n = 0; n < size * size; n++) {
+    // A murky pixel at the coast is part land: the water beside it gives a better colour.
+    if (toLand[n] === 1 && marbleWater(pixels[n * 4], pixels[n * 4 + 1], pixels[n * 4 + 2]) <= 0.9) water[n * 4 + 3] = 0;
     mask[n * 4 + 1] = mask[n * 4] ? 128 + (127 * toLand[n]) / OFFSHORE : 128 * (1 - toWater[n] / INLAND);
   }
   return { water, mask };
@@ -330,7 +302,7 @@ export function partOfAncestor(x: number, y: number, levels: number, size: numbe
 }
 
 /** Sizes, in pixels, that a whole sea tile is shrunk to so that its colour runs on over the land beside it. */
-const SEA_SPREAD = [8, 32, 128];
+const SEA_SPREAD = [32, 128];
 
 /** The water of one Blue Marble tile, ready to be cut into the Landsat tiles below it. */
 export interface SeaTile {
@@ -338,40 +310,49 @@ export interface SeaTile {
   mask: HTMLCanvasElement;
 }
 
-/** Joins one Landsat tile with the water of the Blue Marble tile above it. */
-export function landsatTile(
-  image: ImageBitmap | HTMLImageElement | HTMLCanvasElement,
+type Tile = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
+
+/** The pixels of a picture, or of part of it, drawn at `size`. */
+function pixelsOf(picture: Tile, size: number, part = { left: 0, top: 0, side: picture.width }): Uint8ClampedArray {
+  const [, ctx] = createTileCanvas(size, true);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(picture, part.left, part.top, part.side, part.side, 0, 0, size, size);
+  return ctx.getImageData(0, 0, size, size).data;
+}
+
+/**
+ * Joins one Landsat tile with the water of the Blue Marble tile above it. The infrared picture is asked
+ * for only if there is land in the tile: out at sea nothing of Landsat is used.
+ */
+export async function landsatTile(
+  image: Tile,
+  infrared: () => Promise<ImageBitmap | null>,
   tile: SeaTile | null,
   part: { left: number; top: number; side: number },
   theme: Theme,
-): ImageData {
-  const { width, height } = image;
+): Promise<ImageData> {
+  const size = image.width;
+  const sea: Sea | null = tile && { colour: pixelsOf(tile.colour, size, part), mask: pixelsOf(tile.mask, size, part) };
+  if (sea?.mask.every((value, i) => i % 4 > 1 || value > 250)) return new ImageData(new Uint8ClampedArray(sea.colour), size, size);
+  const picture = await infrared();
   const land = gradeTile(image, () => undefined);
-  let sea: Sea | null = null;
-  if (tile) {
-    const [, ctx] = createTileCanvas(width, true);
-    ctx.imageSmoothingQuality = 'high';
-    const cut = (canvas: HTMLCanvasElement) => {
-      ctx.drawImage(canvas, part.left, part.top, part.side, part.side, 0, 0, width, height);
-      return ctx.getImageData(0, 0, width, height).data;
-    };
-    sea = { colour: cut(tile.colour), mask: cut(tile.mask) };
-  }
-  landsatGrade(theme)(land.data, sea);
+  const bands = picture && pixelsOf(picture, size);
+  picture?.close();
+  landsatGrade(theme)(land.data, bands, sea);
   return land;
 }
 
-function seaTile(picture: ImageBitmap, theme: Theme): SeaTile {
+function seaTile(picture: ImageBitmap, map: ImageBitmap | null, theme: Theme): SeaTile {
   const size = picture.width;
-  const [flat, flatCtx] = createTileCanvas(size, true);
-  flatCtx.drawImage(picture, 0, 0);
+  const { water, mask } = splitSea(pixelsOf(picture, size), map && pixelsOf(map, size), size, theme);
   picture.close();
-  const { water, mask } = splitSea(flatCtx.getImageData(0, 0, size, size).data, size, theme);
+  map?.close();
   const put = (ctx: CanvasRenderingContext2D, data: Uint8ClampedArray) => {
     const pixels = ctx.createImageData(size, size);
     pixels.data.set(data);
     ctx.putImageData(pixels, 0, 0);
   };
+  const [flat, flatCtx] = createTileCanvas(size);
   put(flatCtx, water);
   const [colour, ctx] = createTileCanvas(size);
   const [r, g, b] = DAY[theme].deep;
@@ -390,34 +371,36 @@ function seaTile(picture: ImageBitmap, theme: Theme): SeaTile {
   return { colour, mask: masks };
 }
 
-const MAX_SEA_TILES = 24;
-/** Milliseconds before each further try at a sea tile. */
-const SEA_RETRIES = [400, 1500];
-const SEA_TIMEOUT_MS = 12_000;
+/** Milliseconds before each further try at a picture. */
+const RETRIES_MS = [400, 1500];
+const PICTURE_TIMEOUT_MS = 12_000;
 
-/** Fetches Blue Marble tiles and keeps the water of the last few. A tile that cannot be had is null, and asked for afresh next time. */
-export function seaTiles(
-  url: (x: number, y: number, level: number) => string,
-  theme: Theme,
-): (x: number, y: number, level: number) => Promise<SeaTile | null> {
-  const kept = new Map<string, Promise<SeaTile | null>>();
-  const fetchTile = async (address: string): Promise<SeaTile | null> => {
-    for (const wait of [...SEA_RETRIES, null]) {
-      try {
-        return seaTile(await loadPicture(address, AbortSignal.timeout(SEA_TIMEOUT_MS)), theme);
-      } catch {
-        if (wait !== null) await new Promise((resolve) => { setTimeout(resolve, wait); });
-      }
+/** Fetches a picture, trying again a little later if that fails. Null when it cannot be had. */
+export async function loadPatiently(url: string): Promise<ImageBitmap | null> {
+  for (const wait of [...RETRIES_MS, null]) {
+    try {
+      return await loadPicture(url, AbortSignal.timeout(PICTURE_TIMEOUT_MS));
+    } catch {
+      if (wait !== null) await new Promise((resolve) => { setTimeout(resolve, wait); });
     }
-    return null;
-  };
+  }
+  return null;
+}
+
+const MAX_SEA_TILES = 24;
+
+type TileUrl = (x: number, y: number, level: number) => string;
+
+/** Fetches Blue Marble tiles with the map of water, and keeps the last few. One that cannot be had is null, and asked for afresh next time. */
+export function seaTiles(marble: TileUrl, water: TileUrl, theme: Theme): (x: number, y: number, level: number) => Promise<SeaTile | null> {
+  const kept = new Map<string, Promise<SeaTile | null>>();
   return (x, y, level) => {
     const key = `${level}/${x}/${y}`;
     const known = kept.get(key);
     if (known) return known;
-    const tile = fetchTile(url(x, y, level)).then((made) => {
-      if (!made && kept.get(key) === tile) kept.delete(key);
-      return made;
+    const tile = Promise.all([loadPatiently(marble(x, y, level)), loadPatiently(water(x, y, level))]).then(([picture, map]) => {
+      if (!(picture && map) && kept.get(key) === tile) kept.delete(key);
+      return picture && seaTile(picture, map, theme);
     });
     kept.set(key, tile);
     if (kept.size > MAX_SEA_TILES) kept.delete(kept.keys().next().value as string);

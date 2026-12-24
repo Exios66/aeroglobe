@@ -15,7 +15,7 @@ import type { DisplaySettings } from '../store/settingsStore';
 import type { Theme } from '../hooks/useTheme';
 import { createGlowStage } from './glow';
 import {
-  dayGrade, gradeTile, lampGrade, landsatTile, loadPicture, loadSky, partOfAncestor, PictureTileProvider, seaTiles, streetGrade,
+  dayGrade, gradeTile, lampGrade, landsatTile, loadPatiently, loadPicture, loadSky, partOfAncestor, PictureTileProvider, seaTiles, streetGrade,
 } from './pictures';
 import { CanvasTileProvider, createTileCanvas, drawTile, graticule, loadWorld, VectorTileProvider, type VectorLayer, type WorldGeometry } from './vectorTiles';
 
@@ -265,16 +265,28 @@ const DETAIL_TERRAIN_LEVEL = 4;
 /** The deepest level of those tiles. */
 const DETAIL_LEVEL = 8;
 
+const LANDSAT_TILES = 'Global_Annual/default/1999-12-01/GoogleMapsCompatible_Level12/{z}/{y}/{x}.jpeg';
+
 /**
- * NASA and the USGS's Landsat picture of the land in 1999, with 30 m pixels. The one for 2000 has dark
- * stripes over Tokyo, Singapore and elsewhere. It takes over where the
- * 500 m picture runs out: Cesium pairs each terrain level with the imagery level after it.
+ * NASA and the USGS's Landsat picture of the land in 1999, with 30 m pixels, and the same in infrared,
+ * which tells water from land. The one for 2000 has dark stripes over Tokyo, Singapore and elsewhere.
+ * It takes over where the 500 m picture runs out: Cesium pairs each terrain level with the imagery
+ * level after it.
  */
 const CLOSE = {
-  url: `${GIBS}/Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual/default/1999-12-01/GoogleMapsCompatible_Level12/{z}/{y}/{x}.jpeg`,
+  url: `${GIBS}/Landsat_WELD_CorrectedReflectance_TrueColor_${LANDSAT_TILES}`,
+  infrared: `${GIBS}/Landsat_WELD_CorrectedReflectance_Bands743_${LANDSAT_TILES}`,
   maximumLevel: 12,
   terrainLevel: DETAIL_LEVEL,
 };
+
+/** NASA's map of water at 250 m, from the MODIS satellites: opaque where there is any, inland as well. */
+const WATER_MAP = `${GIBS}/MODIS_Water_Mask/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png`;
+
+/** Fills in the address of one tile. */
+const tileUrl = (template: string) => (x: number, y: number, level: number) => (
+  template.replace('{z}', `${level}`).replace('{y}', `${y}`).replace('{x}', `${x}`)
+);
 
 /**
  * Columns left dark at the date line, on the eastern edge of NASA's daytime tiles: one at tile
@@ -505,12 +517,14 @@ export function createEnvironment(viewer: Viewer): Environment {
       if (!unreachable.has('dayClose')) {
         place('dayClose', theme, () => {
           const { url, maximumLevel } = CLOSE;
-          const seaOf = seaTiles((x, y, level) => DETAIL.dayDetail.replace('{z}', `${level}`).replace('{y}', `${y}`).replace('{x}', `${x}`), theme);
+          const infraredUrl = tileUrl(CLOSE.infrared);
+          const seaOf = seaTiles(tileUrl(DETAIL.dayDetail), tileUrl(WATER_MAP), theme);
           return remote('dayClose', new UrlTemplateImageryProvider({ url, maximumLevel }), async (tile, x, y, level) => {
             // Near the poles, where the map projection is stretched, a level the sea has too will do.
             const levels = Math.max(0, level - DETAIL_LEVEL);
             const sea = await seaOf(x >> levels, y >> levels, level - levels);
-            return landsatTile(tile, sea, partOfAncestor(x, y, levels, sea?.colour.width ?? 0), theme);
+            const infrared = () => loadPatiently(infraredUrl(x, y, level));
+            return landsatTile(tile, infrared, sea, partOfAncestor(x, y, levels, sea?.colour.width ?? 0), theme);
           });
         }, { minimumTerrainLevel: CLOSE.terrainLevel });
       }
