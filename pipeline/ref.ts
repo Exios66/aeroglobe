@@ -1,15 +1,6 @@
-export type AirportRow = [
-  icao: string,
-  iata: string | null,
-  name: string,
-  city: string,
-  country: string,
-  lat: number,
-  lon: number,
-  elevFt: number,
-  tz: string | null,
-];
-export type AirlineRow = [icao: string, iata: string | null, name: string, callsign: string | null];
+import type { AirlineRow, AirportRow } from '../shared/dataFormat';
+
+export type { AirlineRow, AirportRow };
 
 /** Parses CSV with quoted commas, doubled quotes and newlines, skipping blank records. */
 export function parseCsv(text: string): string[][] {
@@ -133,8 +124,10 @@ export function buildAirports(ourAirportsCsv: string, openflightsAirportsDat: st
 /**
  * Builds ICAO-sorted rows for active OpenFlights airlines with three uppercase ICAO letters.
  * Keeps the first row per ICAO; absent, empty, `\N`, and `-` IATA/callsign values become null.
+ * OpenFlights is years old, so `correctionsCsv` (icao, iata, name, callsign) adds the airlines it
+ * misses or lists as inactive, and replaces the rows it has wrong.
  */
-export function buildAirlines(openflightsAirlinesDat: string): AirlineRow[] {
+export function buildAirlines(openflightsAirlinesDat: string, correctionsCsv = ''): AirlineRow[] {
   // airlines.dat, 0-based: 1 name, 3 IATA, 4 ICAO, 5 callsign, 7 active.
   const byIcao = new Map<string, AirlineRow>();
   for (const r of parseCsv(openflightsAirlinesDat)) {
@@ -142,6 +135,10 @@ export function buildAirlines(openflightsAirlinesDat: string): AirlineRow[] {
     const icao = r[4] ?? '';
     if (!/^[A-Z]{3}$/.test(icao) || byIcao.has(icao)) continue;
     byIcao.set(icao, [icao, nullable(r[3]), r[1] ?? '', nullable(r[5])]);
+  }
+  for (const [icao, iata, name, callsign] of parseCsv(correctionsCsv).slice(1)) {
+    if (!/^[A-Z]{3}$/.test(icao) || !name) throw new Error(`invalid airline correction '${icao}'`);
+    byIcao.set(icao, [icao, nullable(iata), name, nullable(callsign)]);
   }
   return [...byIcao.values()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }

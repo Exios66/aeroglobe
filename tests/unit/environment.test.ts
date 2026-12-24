@@ -90,6 +90,12 @@ describe('picture grading', () => {
     expect(graded(skyGrade([5, 8, 26]), [12, 11, 9]).slice(0, 3)).toEqual([5, 8, 26]);
   });
 
+  it('leaves out stars too faint to tell from noise, and keeps bright ones', () => {
+    const sky = skyGrade([5, 8, 26]);
+    expect(graded(sky, [32, 32, 32]).slice(0, 3)).toEqual([5, 8, 26]);
+    expect(Math.min(...graded(sky, [210, 210, 210]))).toBeGreaterThan(150);
+  });
+
   it('narrows a bright star to its centre and leaves faint ones alone', () => {
     const row = [20, 124, 217, 124, 20, 40, 50];
     const image = { data: Uint8ClampedArray.from(row.flatMap((v) => [v, v, v, 255])), width: row.length, height: 1 };

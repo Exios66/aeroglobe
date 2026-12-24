@@ -156,7 +156,7 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' || Number.isFinite(value) ? String(value) || undefined : undefined;
 }
 
-/** Reduces to the spec §6.7 shape, or null without a real date and both airports. */
+/** Keeps only the fields of a logbook entry, or null without a real date and both airports. */
 function readEntry(candidate: unknown): LogbookEntry | null {
   const source = (candidate ?? {}) as Record<keyof LogbookEntry, unknown>;
   const date = text(source.date);

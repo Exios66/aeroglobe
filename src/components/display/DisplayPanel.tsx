@@ -133,7 +133,7 @@ export function DisplayPanel() {
 
       <Group title="Aircraft">
         <fieldset>
-          <legend className="mb-1.5">Altitude colours</legend>
+          <legend className="mb-1.5">Altitude colors</legend>
           <div className="grid grid-cols-2 gap-2">
             {PALETTES.map(({ value, label }) => (
               <PictureChoice
@@ -148,7 +148,7 @@ export function DisplayPanel() {
               </PictureChoice>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-muted">{`From the ground, left, to above ${top.value} ${top.unit}. Dark to light also reads without colour.`}</p>
+          <p className="mt-1.5 text-xs text-muted">{`From the ground, left, to above ${top.value} ${top.unit}. Dark to light also reads without color.`}</p>
         </fieldset>
         <label className="mt-4 block">
           <span className="flex justify-between">
@@ -184,7 +184,7 @@ export function DisplayPanel() {
         <Segmented
           label="Units"
           value={settings.units}
-          options={[{ value: 'aviation', label: 'Feet and knots' }, { value: 'metric', label: 'Metres and km/h' }]}
+          options={[{ value: 'aviation', label: 'Feet and knots' }, { value: 'metric', label: 'Meters and km/h' }]}
           onChange={(units) => setSettings({ units })}
         />
         <Segmented

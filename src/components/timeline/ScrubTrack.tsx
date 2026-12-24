@@ -36,6 +36,8 @@ const COMPACT = { height: 30, line: 20, above: 11, spread: 6 };
 /** Room for the word before the projection, and for the projection's own words with their warning. */
 const NAME_PX = 120;
 const WARNING_PX = 200;
+/** Room for the word "Projected" alone. */
+const PROJECTED_WORD_PX = 56;
 
 /** Observed width of an element, with a sensible value before the first measurement. */
 function useWidth<T extends HTMLElement>() {
@@ -140,7 +142,7 @@ export function ScrubTrack({
           >
             {observedAs.charAt(0).toUpperCase() + observedAs.slice(1)}
           </span>
-          {showsProjection && (
+          {showsProjection && width - from >= PROJECTED_WORD_PX && (
             <span className="text-projected">{roomForWarning ? 'Projected, less certain with time' : 'Projected'}</span>
           )}
         </div>

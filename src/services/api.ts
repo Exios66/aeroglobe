@@ -42,14 +42,8 @@ async function requestJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function fetchLiveFlights(playbackTime?: Date | null): Promise<LiveFlightsResponse> {
-  const searchParams = new URLSearchParams();
-  if (playbackTime) {
-    searchParams.set('time', String(Math.floor(playbackTime.getTime() / 1000)));
-  }
-
-  const suffix = searchParams.toString() ? `?${searchParams.toString()}` : '';
-  return requestJson<LiveFlightsResponse>(`/api/flights/live${suffix}`);
+export function fetchLiveFlights(): Promise<LiveFlightsResponse> {
+  return requestJson<LiveFlightsResponse>('/api/flights/live');
 }
 
 export function searchFlights(query: string): Promise<SearchResponse> {

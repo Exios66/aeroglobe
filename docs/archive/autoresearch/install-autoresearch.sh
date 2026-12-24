@@ -4,7 +4,7 @@
 # run on OpenCode). Idempotent; safe to re-run after refreshing the in-repo copies.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 claude_config="${CAESIUM_CLAUDE_CONFIG:-$HOME/.claude}"

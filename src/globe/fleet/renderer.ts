@@ -4,6 +4,8 @@ import type { BoundingSphere, Camera, Matrix4, SceneMode } from 'cesium';
 /**
  * Cesium's renderer classes are exported at runtime but missing from its types. This file is the
  * only place that touches them; everything else in the fleet layer uses the typed surface below.
+ * Any Cesium release may change these classes without notice, so package.json pins the exact version,
+ * and an upgrade needs a look at the drawn fleet in a browser.
  */
 
 /** The WebGL context wrapper. Only ever handed back to the renderer. */

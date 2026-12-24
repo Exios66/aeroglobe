@@ -1,10 +1,11 @@
-import type { AirportRow } from '../services/staticData';
+import { operatorName } from '../search/match';
+import type { AirlineRow, AirportRow } from '../services/staticData';
 import type { Flight } from '../types/flight';
 import { flightAtTime } from '../utils/playback';
 import { SILENCE_LIMIT_S } from './fleet';
 import { DEG, distanceM, fromNormal, toNormal } from './geodesy';
 import { daylightAt, subsolarPoint, type Daylight } from './solar';
-import type { TimeWindow } from './timeWindow';
+import { PROJECTION_HORIZON_S, type TimeWindow } from './timeWindow';
 
 /** Readings above these are transponder errors, not airliners or business jets. */
 const MAX_PLAUSIBLE_M = 15_500;
@@ -32,6 +33,13 @@ export interface BusiestArea {
   city: string | null;
 }
 
+export interface DaylitFlight {
+  flight: Flight;
+  operator: string;
+  /** Whether no other aircraft in daylight is faster, named operator or not. */
+  fastest: boolean;
+}
+
 export interface SkyInsights {
   /** Unix milliseconds the numbers describe. */
   time: number;
@@ -41,13 +49,17 @@ export interface SkyInsights {
   light: Record<Daylight, number>;
   highest: Flight | null;
   fastest: Flight | null;
+  daylit: DaylitFlight | null;
   busiest: BusiestArea | null;
   northAtlantic: number;
 }
 
-/** The instant a recording opens on: its last observation when a projection follows, else its first. */
-export function openingTime(range: TimeWindow): number {
-  return range.end > range.recordedEnd ? range.recordedEnd : range.start;
+/**
+ * The instant a recording opens on: its last observation when most of what there is to see lies ahead of it, else
+ * its first. Ninety seconds of landings are no reason to skip an hour of recording.
+ */
+export function openingTime({ start, recordedEnd, end }: TimeWindow): number {
+  return end > recordedEnd && end - recordedEnd >= Math.min(PROJECTION_HORIZON_S * 1000, recordedEnd - start) ? recordedEnd : start;
 }
 
 /** Aircraft in the air at a time, placed where they were then. Those silent too long to be on the globe are left out. */
@@ -96,6 +108,16 @@ export function highestFlight(airborne: Flight[]): Flight | null {
 
 export function fastestFlight(airborne: Flight[]): Flight | null {
   return best(airborne, (flight) => flight.baroAltitude! >= MIN_HEIGHT_AT_SPEED_M, (flight) => flight.velocity!);
+}
+
+/** The fastest flight of a known operator in full daylight, where there is something to see behind it. */
+export function daylitFlight(airborne: Flight[], timeMs: number, airlines: Map<string, AirlineRow>): DaylitFlight | null {
+  const inDaylight = airborne.filter(({ longitude, latitude, baroAltitude }) => (
+    daylightAt(longitude, latitude, baroAltitude ?? 0, timeMs) === 'day'
+  ));
+  const flight = fastestFlight(inDaylight.filter((candidate) => operatorName(candidate, airlines)));
+  if (!flight) return null;
+  return { flight, operator: operatorName(flight, airlines)!, fastest: flight === fastestFlight(inDaylight) };
 }
 
 export function northAtlanticCount(airborne: Flight[]): number {
@@ -196,7 +218,9 @@ export function terminatorLongitude(latitude: number, timeMs: number, edge: 'dus
 }
 
 /** Every number the introduction and the tour quote, for one instant. */
-export function skyInsights(flights: Iterable<Flight>, timeMs: number, airports: Iterable<AirportRow> = []): SkyInsights {
+export function skyInsights(
+  flights: Iterable<Flight>, timeMs: number, airports: Iterable<AirportRow> = [], airlines: Map<string, AirlineRow> = new Map(),
+): SkyInsights {
   const all = [...flights];
   const airborne = airborneAt(all, timeMs);
   return {
@@ -206,6 +230,7 @@ export function skyInsights(flights: Iterable<Flight>, timeMs: number, airports:
     light: lightSplit(airborne, timeMs),
     highest: highestFlight(airborne),
     fastest: fastestFlight(airborne),
+    daylit: daylitFlight(airborne, timeMs, airlines),
     busiest: busiestArea(airborne, airports),
     northAtlantic: northAtlanticCount(airborne),
   };

@@ -12,6 +12,7 @@ import { createSelectionLayer } from '../globe/selectionLayer';
 import { createTzLayer } from '../globe/tzLayer';
 import { useLogbookStore } from '../logbook/logbookStore';
 import type { EvaluateOptions } from '../sim/fleet';
+import { openingTime } from '../sim/insights';
 import { PROJECTION_HORIZON_S, timeWindow } from '../sim/timeWindow';
 import { useCatalogStore, useFlightStore, useSettingsStore, useUiStore, type TrailLength } from '../store';
 import { useCurrentLeg } from './useCurrentLeg';
@@ -226,8 +227,7 @@ export function useGlobe(viewer: Viewer | null) {
     const now = useUiStore.getState().playbackTime?.getTime();
     // Keep the time across refreshes of the same recording; otherwise open on the last observation
     // when the interest lies ahead of it, or on the first when the recording itself is the story.
-    const opening = range.end > range.recordedEnd ? range.recordedEnd : range.start;
-    const target = now != null && now >= range.start && now <= range.end ? now : opening;
+    const target = now != null && now >= range.start && now <= range.end ? now : openingTime(range);
     clock.currentTime = JulianDate.fromDate(new Date(target));
     if (target !== now) useUiStore.getState().setPlaybackTime(new Date(target));
     dirty.current = true;

@@ -168,8 +168,11 @@ const SKY_FACES = { positiveX: 'px', negativeX: 'mx', positiveY: 'py', negativeY
 
 export type SkyFaces = Record<keyof typeof SKY_FACES, ImageData>;
 
-/** Darkness, out of 255, below which the star map holds only grain. */
-const SKY_FLOOR = 19;
+/**
+ * Brightness, out of 255, below which the star map holds grain, and stars so faint and many that they
+ * look like noise behind the headline.
+ */
+const SKY_FLOOR = 34;
 
 /** The stars of Cesium's Tycho sky map over the interface's own space colour, without its grey grain. */
 export function skyGrade(space: Rgb): Grade {

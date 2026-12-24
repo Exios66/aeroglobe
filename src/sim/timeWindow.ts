@@ -15,7 +15,7 @@ export interface TimeWindow {
 
 /**
  * The range the clock may cover: the recording, plus one hour of projection when that is on and
- * some aircraft were still airborne at the end. There is no projection when the data continues in
+ * some aircraft were still airborne at the end, or 90 seconds when all of those were landing. There is no projection when the data continues in
  * the next hour's file, which `nextHour` gives as an hour of the day in UTC. In a day of several
  * files, `hourEnd` is where this file's hour ends, and the recording is that hour alone:
  * observations of a few aircraft may reach far past either end of it, but the other files have them all.
@@ -31,7 +31,7 @@ export function timeWindow(
     start = Math.max(start, boundary - HOUR_MS);
     recordedEnd = Math.min(recordedEnd, boundary);
   }
-  const projects = project && nextHour === null && fleet.canProject;
-  const end = projects ? recordedEnd + PROJECTION_HORIZON_S * 1000 : recordedEnd;
+  const projectedS = project && nextHour === null ? Math.min(PROJECTION_HORIZON_S, fleet.projectableS) : 0;
+  const end = recordedEnd + projectedS * 1000;
   return end > start ? { start, recordedEnd, end } : null;
 }

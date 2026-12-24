@@ -8,6 +8,8 @@ import { formatDistance } from '../../utils/format';
 
 /** Below this, a Mach number says nothing. */
 const MACH_FROM_MS = 60;
+/** Ground speed this close to sound comes from a tailwind, so still air says nothing about the aircraft. */
+const MACH_BELOW = 0.95;
 
 /** Where the Sun is and what that means from the aircraft, in words. */
 export function describeSun(elevation: number, light: Daylight): string {
@@ -45,6 +47,7 @@ export function Conditions({ sample, time, airborne }: { sample: FlightSample; t
   const units = useSettingsStore((state) => state.settings.units);
   const { longitude, latitude, altitudeM, speedMs } = sample;
   const elevation = sunElevation(longitude, latitude, time);
+  const mach = groundMach(speedMs, altitudeM);
   const celsius = Math.round(standardAtmosphere(altitudeM).temperatureK - 273.15);
   return (
     <section aria-label="Conditions" className="border-t border-line/15 py-4">
@@ -54,7 +57,7 @@ export function Conditions({ sample, time, airborne }: { sample: FlightSample; t
       </div>
       {airborne && (
         <dl className="mt-2.5">
-          {speedMs > MACH_FROM_MS && <Row label="Mach, still air">{groundMach(speedMs, altitudeM).toFixed(2)}</Row>}
+          {speedMs > MACH_FROM_MS && mach < MACH_BELOW && <Row label="Mach, still air">{mach.toFixed(2)}</Row>}
           <Row label="Outside air, standard day">{`${celsius < 0 ? '−' : ''}${Math.abs(celsius)} °C`}</Row>
           <Row label="Distance to the horizon">{formatDistance(horizonDistanceM(altitudeM), units)}</Row>
         </dl>

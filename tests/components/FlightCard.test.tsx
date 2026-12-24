@@ -133,6 +133,15 @@ describe('FlightCard', () => {
     expect(screen.queryByText('Mach, still air')).not.toBeInTheDocument();
   });
 
+  it('leaves out a Mach number that only a tailwind explains', () => {
+    show({ ...delta, track: undefined, velocity: 276 }, DEP + 600);
+    render(<FlightCard />);
+    expect(screen.getByText('Mach, still air')).toBeInTheDocument();
+    act(() => show({ ...delta, track: undefined, velocity: 298 }, DEP + 600));
+    expect(screen.queryByText('Mach, still air')).not.toBeInTheDocument();
+    expect(screen.getByText('Outside air, standard day')).toBeInTheDocument();
+  });
+
   it('drives the camera, the replay and the route view', async () => {
     const api = { viewRoute: vi.fn() } as unknown as GlobeApi;
     useGlobeApi.setState({ api });

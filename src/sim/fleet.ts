@@ -32,7 +32,7 @@ export interface FleetState {
   bankDeg: Float32Array;
   /** 1 while the aircraft is on the ground. */
   onGround: Uint8Array;
-  /** 1 for observed positions, falling as a projection ages and its uncertainty grows. */
+  /** 1 for observed positions, falling at a fixed rate as a projection ages. A drawing aid, not a measured error. */
   certainty: Float32Array;
 }
 
@@ -67,12 +67,18 @@ const TURN_DECAY_S = 45;
 const TURN_SETTLED_S = TURN_DECAY_S * 4;
 const CLIMB_DECAY_S = 240;
 const CEILING_M = 13_100;
-/** Aircraft this low that are not climbing are about to land, so their course says nothing about what follows. */
+/** Aircraft this low that are not climbing are about to land, so their course holds only until they are down. */
 const APPROACH_FLOOR_M = 450;
 /** At airliner speed, level flight this low is a pause in an approach. */
 const AIRLINER_APPROACH_FLOOR_M = 950;
 /** 110 kt. */
 const AIRLINER_MS = 56.6;
+/** The standard approach slope, for an aircraft about to land whose own rate of descent is not known. */
+const APPROACH_SLOPE = Math.tan(3 * DEG);
+/** Height change below which two reports count as level: two 25 ft steps. */
+const LEVEL_M = 16;
+/** Over at least this long, a change below LEVEL_M is under 1 m/s, so it shows level flight and not a short gap. */
+const LEVEL_GAP_S = 16;
 const MIN_FLYING_MS = 30;
 /** Faster reports are errors, usually from an aircraft whose satellite navigation is being jammed. */
 const MAX_SPEED_MS = 350;
@@ -81,7 +87,7 @@ const MAX_BANK_DEG = 30;
 const NO_PROJECTION = 0;
 const FLY_ON = 1;
 const STAY_PARKED = 2;
-
+const LAND = 3;
 /** Working result of one evaluation. A single instance is reused to avoid garbage per aircraft. */
 interface Cursor {
   source: number;
@@ -106,7 +112,9 @@ const scratch: Record<'p' | 'v', Vec3> = { p: [0, 0, 0], v: [0, 0, 0] };
  * carries the rounding of every timestamp. Bank runs between values worked out at each observation:
  * from the curve's lateral acceleration, and from the reported turn at the first and last. After
  * that, aircraft that were still airborne are dead-reckoned along a great circle: their turn rate
- * and climb rate decay, climbs stop at a service ceiling, and descents end near the ground.
+ * and climb rate decay, climbs stop at a service ceiling, and descents end near the ground. An
+ * aircraft low enough to be on its approach carries on along its course, down if it was descending
+ * or its climb rate is unknown, and is shown no longer than any other silent aircraft.
  */
 export class Fleet {
   readonly flights: Flight[];
@@ -128,7 +136,7 @@ export class Fleet {
   private readonly bank: Float32Array;
   private readonly lastTurnRate: Float32Array;
   private readonly lastVertical: Float32Array;
-  /** NO_PROJECTION, FLY_ON or STAY_PARKED. */
+  /** NO_PROJECTION, FLY_ON, STAY_PARKED or LAND. */
   private readonly projection: Uint8Array;
   /** 1 for aircraft whose speed is missing, as `speedKnown` describes. */
   private readonly speedless: Uint8Array;
@@ -213,9 +221,10 @@ export class Fleet {
     return this.slots.get(icao24) ?? -1;
   }
 
-  /** True when at least one aircraft was still airborne and observed as the recording ended. */
-  get canProject(): boolean {
-    return this.projection.includes(FLY_ON);
+  /** How long, in seconds, a projection past the recording has anything to show: approaches end soon, other flights do not. */
+  get projectableS(): number {
+    if (this.projection.includes(FLY_ON)) return Infinity;
+    return this.projection.includes(LAND) ? SILENCE_LIMIT_S : 0;
   }
 
   /** Evaluates the whole fleet at a time in Unix seconds. The result is overwritten by the next call. */
@@ -233,6 +242,7 @@ export class Fleet {
       state.bankDeg[slot] = cursor.bank;
       state.onGround[slot] = cursor.onGround ? 1 : 0;
       state.pitchDeg[slot] = Math.atan2(cursor.vertical, Math.max(cursor.speed, 40)) / DEG;
+      // A fixed schedule, down to 0.45 at the horizon. Errors have been measured only over about 30 s: `scripts/evaluation.ts`.
       state.certainty[slot] = cursor.projectedS > 0 ? 1 - 0.55 * Math.min(1, cursor.projectedS / options.horizonS) : 1;
 
       const tailTime = options.tailS > 0 ? Math.max(this.time[this.start[slot]], time - options.tailS) : time;
@@ -313,7 +323,7 @@ export class Fleet {
     if (dt > 0 && dt <= MAX_CURVED_GAP_S) {
       const climbed = altitude[last] - altitude[previous];
       // One 25 ft quantum over a short gap is noise, not a climb.
-      this.lastVertical[slot] = Math.abs(climbed) < 16 ? 0 : Math.max(-25, Math.min(25, climbed / dt));
+      this.lastVertical[slot] = Math.abs(climbed) < LEVEL_M ? 0 : Math.max(-25, Math.min(25, climbed / dt));
     }
     // Only headings that were reported, not those filled in below, are steady enough to show a turn.
     const firstTurnRate = last > first ? this.turnRate(first) : 0;
@@ -346,8 +356,10 @@ export class Fleet {
     if (flight.onGround || speed[last] <= MIN_FLYING_MS) return;
     const vertical = this.lastVertical[slot];
     const floor = vertical === 0 && speed[last] >= AIRLINER_MS ? AIRLINER_APPROACH_FLOOR_M : APPROACH_FLOOR_M;
-    if (vertical <= 0 && altitude[last] < floor) return;
-    this.projection[slot] = FLY_ON;
+    const landing = vertical <= 0 && altitude[last] < floor;
+    // Already rolling out: nothing says how soon it stops.
+    if (landing && altitude[last] <= 0) return;
+    this.projection[slot] = landing ? LAND : FLY_ON;
 
     const { cursor } = this;
     this.hold(slot, last);
@@ -355,6 +367,21 @@ export class Fleet {
     this.settledNormal.set(cursor.n, slot * 3);
     // A quarter turn of the globe further on is the direction of travel, as a unit vector.
     this.settledDirection.set(advance(cursor.n, cursor.heading, (Math.PI / 2) * EARTH_RADIUS_M).normal, slot * 3);
+  }
+
+  /**
+   * Vertical speed on an approach whose last two reports show no clear change: measured from a report far enough
+   * back to tell, 0 if that shows it level, or the standard slope if there is no such report.
+   */
+  private approachRate(slot: number, last: number): number {
+    for (let i = last - 1; i >= this.start[slot]; i--) {
+      const dt = this.time[last] - this.time[i];
+      if (dt > MAX_CURVED_GAP_S) break;
+      if (dt < LEVEL_GAP_S) continue;
+      const climbed = this.altitude[last] - this.altitude[i];
+      return climbed > -LEVEL_M ? 0 : Math.max(-25, climbed / dt);
+    }
+    return -this.speed[last] * APPROACH_SLOPE;
   }
 
   /** Rate of turn from observation `i` to the next, in degrees per second; 0 where it is not known. */
@@ -484,13 +511,17 @@ export class Fleet {
   /** Dead reckoning past the last observation. */
   private beyond(slot: number, last: number, time: number, options: Pick<EvaluateOptions, 'project' | 'horizonS'>): void {
     const { cursor } = this;
-    const dt = time - this.time[last];
+    let dt = time - this.time[last];
     const mode = this.projection[slot];
     // A parked aircraft goes nowhere, so its last observation serves as long as anyone's.
     const waiting = mode === STAY_PARKED && dt <= SILENCE_LIMIT_S;
     if (!options.project || mode === NO_PROJECTION || waiting || time - this.bounds![1] > options.horizonS) {
       this.hold(slot, last);
       cursor.source = dt <= SILENCE_LIMIT_S ? RECORDED : HIDDEN;
+      return;
+    }
+    if (mode === LAND && dt > SILENCE_LIMIT_S) {
+      cursor.source = HIDDEN;
       return;
     }
     cursor.source = PROJECTED;
@@ -500,8 +531,15 @@ export class Fleet {
       return;
     }
 
-    const vertical = this.lastVertical[slot];
+    let vertical = this.lastVertical[slot];
     const start = this.altitude[last];
+    let landed = false;
+    if (mode === LAND) {
+      vertical ||= this.approachRate(slot, last);
+      const downS = vertical < 0 ? -start / vertical : Infinity;
+      landed = dt >= downS;
+      dt = Math.min(dt, downS);
+    }
     cursor.altitudeM = start;
     cursor.vertical = 0;
     if (vertical > 0) {
@@ -511,7 +549,7 @@ export class Fleet {
     } else if (vertical < 0) {
       cursor.altitudeM = start + vertical * dt;
       cursor.vertical = vertical;
-      if (cursor.altitudeM < Math.min(start, APPROACH_FLOOR_M)) {
+      if (mode === FLY_ON && cursor.altitudeM < Math.min(start, APPROACH_FLOOR_M)) {
         cursor.source = HIDDEN;
         return;
       }
@@ -523,6 +561,7 @@ export class Fleet {
       this.hold(slot, last, false);
       this.turnFrom(slot, cursor.n, dt);
       cursor.bank = bankOf(cursor.speed, turn * Math.exp(-dt / TURN_DECAY_S));
+      if (landed) this.touchDown();
       return;
     }
     // The settled course: a great circle through `settledNormal` along `settledDirection`.
@@ -537,6 +576,17 @@ export class Fleet {
       v[axis] = d * c - n * s;
     }
     if (this.wantHeading) cursor.heading = headingOf(p, v);
+    if (landed) this.touchDown();
+  }
+
+  /** Stops the cursor where a projected approach met the ground. */
+  private touchDown(): void {
+    const { cursor } = this;
+    cursor.onGround = true;
+    cursor.altitudeM = 0;
+    cursor.speed = 0;
+    cursor.vertical = 0;
+    cursor.bank = 0;
   }
 
   /** Flies a decaying turn in short legs from `n`, leaving the result in the cursor. */

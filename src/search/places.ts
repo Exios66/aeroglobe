@@ -47,6 +47,14 @@ export function searchAirports(query: string, airports: Map<string, AirportRow>,
   return ranked.sort((a, b) => a[0] - b[0]).slice(0, limit).map(([, row]) => toAirportHit(row));
 }
 
+/** The two airports of a query such as "ORD-DEN", when both codes are known. */
+export function airportPair(query: string, airports: Map<string, AirportRow>): { from: AirportHit; to: AirportHit } | null {
+  const pair = parseRouteQuery(query);
+  const from = pair && airports.get(resolveAirportCode(pair.dep, airports) ?? '');
+  const to = pair && airports.get(resolveAirportCode(pair.arr, airports) ?? '');
+  return from && to ? { from: toAirportHit(from), to: toAirportHit(to) } : null;
+}
+
 /** Routes flown in the index: the pair that was asked for, or those that touch `airport`. */
 export function searchRoutes(
   query: string,

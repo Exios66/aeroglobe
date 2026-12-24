@@ -1,13 +1,16 @@
 # Changelog
 
-All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project does not yet guarantee semantic versioning — releases track the `gh-pages` deploy cadence.
+Notable changes to AeroGlobe. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — portfolio redesign 2026-12-22
+## 2.0.0 (December 2026)
 
-The interface, the globe and the motion model are rebuilt. The data format is unchanged. The reasons are in `docs/superpowers/specs/2026-12-22-portfolio-redesign-design.md`.
+The interface, the globe and the motion model are rebuilt. The data format is unchanged. The reasons are in [the design note](docs/design/globe-and-motion.md).
 
 ### Added
 
+- **Measured accuracy**: `npm run evaluate` hides reports from the motion model, compares it with two baselines and prints the error. Results are in [the evaluation](docs/evaluation.md).
+- **About panel**: who made it, what is recorded, projected and simulated, how it works, and the keyboard shortcuts. Open it from the rail, the tour or with `?`.
+- Names for FedEx, UPS, Kalitta Air, Endeavor Air, Air Canada Rouge and 73 other airlines missing from the reference data.
 - **Motion model**: aircraft move along smooth curves between observations and are projected up to an hour past the end of a recording, always marked as projected.
 - **One traffic view**: the globe, filters, list, search and status line all describe the same aircraft at the time on the clock.
 - **Keyboard control of the globe**, and focus that stays put when a panel, filter or entry goes away.
@@ -17,47 +20,46 @@ The interface, the globe and the motion model are rebuilt. The data format is un
 - **Orbit and chase cameras**, flight instruments, an altitude chart, and Mach, temperature and Sun height for the selected flight.
 - **Display panel**: night and day themes, satellite, chart and street styles, map layers, units, clock, and drawing quality.
 - **Share links** that reopen a view, day, time and flight. A link preview image, icons and a web manifest.
-- **Simulated sample day** of more than 2,000 flights between real airports, labelled as simulated.
+- **Simulated sample day** of more than 2,000 flights between real airports, labeled as simulated.
 - World time zones with real boundaries, bundled with the app.
 
 ### Changed
 
+- Aircraft close to landing carry on along their approach for up to 90 seconds instead of stopping in the air. The evaluation showed that stopping them caused most of the large errors.
+- Aircraft appear sooner on slow connections: positions no longer wait for the flight index, and the star map loads last.
+- The tour follows the fastest aircraft in daylight from a known airline.
+- The opening view has fewer faint stars and quieter coastlines.
 - The fleet is drawn with instanced WebGL commands instead of one Cesium entity per aircraft.
 - Aircraft point where they are heading from every camera angle.
 - Imagery, coastlines, time zones and fonts are bundled, so the globe needs no map server.
 - A paused globe no longer redraws.
 - The bundled Earth picture is the same NASA picture as the detail tiles, so snow no longer ends at a tile edge.
 - Aircraft that fly several legs in a day show the leg flown at the time on the clock, and one that lands is shown as airborne until it does.
-- Node.js 22.12 or newer is required; CI also runs `build:check`.
+- Node.js 22.12 or newer is required, and the CI workflow includes `build:check`.
+- The OpenSky user name and password settings are gone, because OpenSky no longer accepts them.
 
 ### Fixed
 
+- Search explains why a route finds nothing, and "Did you mean" only suggests names that find something.
+- The optional API no longer mixes sample flights into real search results, or draws routes from made-up coordinates.
+- The closed Filters panel no longer recounts the traffic every second.
 - The header no longer calls a recording live.
 - Imagery and data credits are visible.
 - Hovering a time zone shows its local time again.
 - `npm run dev` works without an API.
 
-## Unreleased — feature hillclimb 2026-11-08
-
-Two stacked PRs driven by the in-repo autoresearch loop (see `docs/autoresearch/`).
+## November 2026
 
 ### Added
 
-- **Time-zone overlay** (#74 follow-up): simplified TopoJSON zones draped from the data catalog, boundary outlines, hover chip with local time, and route boundary-tick marks; the camera frames the route when crossings exist. (spec criterion 6)
-- **Personal logbook** (spec §6.7): local-first IndexedDB entries, arc visualization, stats (flights/distance/hours/airports/countries/longest), JSON + CSV round-tripping, "Add to logbook" from any flight card.
-- **Aircraft history panel**: every indexed flight of an airframe with seek-to-leg replay. (spec criterion 5)
-- **Route search**: explicit `AAA-BBB` / `AAA to BBB` / `AAA→BBB` queries against the loaded day's flights index; prefix search over callsign/registration/type/airline; index-only results seek into their departure hour. (spec criterion 4)
-- **Airport-local times** in the FlightCard. (spec criterion 3)
+- **Time-zone overlay**: simplified TopoJSON zones draped from the data catalog, boundary outlines, hover chip with local time, and route boundary-tick marks; the camera frames the route when crossings exist.
+- **Personal logbook**: local-first IndexedDB entries, arc visualization, stats (flights/distance/hours/airports/countries/longest), JSON + CSV round-tripping, "Add to logbook" from any flight card.
+- **Aircraft history panel**: every indexed flight of an airframe with seek-to-leg replay.
+- **Route search**: explicit `AAA-BBB` / `AAA to BBB` / `AAA→BBB` queries against the loaded day's flights index; prefix search over callsign/registration/type/airline; index-only results seek into their departure hour.
+- **Airport-local times** in the FlightCard.
 - **Accessibility**: inert closed panels, ARIA combobox search, Esc-closable non-modal dialogs, focus management, `prefers-reduced-motion`; hour-chunk failure fallback with unavailable-hour marking and a Retry control on catalog errors; live `bbox` request validation (400).
-- **autoresearch infrastructure**: in-repo skill (Claude Code + OpenCode), cross-session installer (`scripts/install-autoresearch.sh`), hillclimb contract `docs/autoresearch/HILLCLIMB.md`, and evidence screenshots in `docs/autoresearch/evidence/`.
 
-### Testing
 
-- Expanded from 402 to 449 tests across 55 suites; the verification floor is `lint → tsc → test → fixtures build → build:check`, exercised by every kept iteration.
-
-## [1.0.0] — 2026-10
+## 1.0.0 (October 2026)
 
 Initial release: 3D globe flight tracker (React, TypeScript, CesiumJS, Zustand), historical-first static data pipeline (`pipeline/`), Express dev proxy for OpenSky/AviationStack, snapshot/sample ingests, GitHub Pages deployment, CI (lint/typecheck/test/build) and Pages build verification.
-
-[Unreleased]: https://github.com/Exios66/aeroglobe/compare/main...HEAD
-[1.0.0]: https://github.com/Exios66/aeroglobe/releases/tag/v1.0.0

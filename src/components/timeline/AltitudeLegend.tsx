@@ -15,7 +15,7 @@ export function AltitudeLegend({ className }: { className?: string }) {
   const units = useSettingsStore((state) => state.settings.units);
   const theme = useTheme();
   return (
-    <figure className={cn('min-w-0', className)} aria-label="Colour by altitude, low to high">
+    <figure className={cn('min-w-0', className)} aria-label="Color by altitude, low to high">
       <figcaption className="mb-1.5 text-xs text-muted">Altitude</figcaption>
       <div className="h-1.5" style={{ background: altitudeGradient(palette, theme) }} />
       <div className="figures relative mt-1 h-4 text-[0.6875rem] text-muted">

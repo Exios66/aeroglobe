@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AirportRow } from '../../src/services/staticData';
+import type { AirlineRow, AirportRow } from '../../src/services/staticData';
 import {
-  airborneAt, busiestArea, fastestFlight, highestFlight, lightSplit, northAtlanticCount, openingTime, skyInsights,
+  airborneAt, busiestArea, daylitFlight, fastestFlight, highestFlight, lightSplit, northAtlanticCount, openingTime, skyInsights,
   terminatorLongitude,
 } from '../../src/sim/insights';
 import { Fleet, HIDDEN } from '../../src/sim/fleet';
@@ -86,6 +86,20 @@ describe('extremes', () => {
     expect(fastestFlight(list)).toBe(quick);
   });
 
+  it('finds the fastest airline flight in full daylight', () => {
+    const airlines = new Map<string, AirlineRow>([['AAL', ['AAL', 'AA', 'American Airlines', 'AMERICAN']]]);
+    const [longitude, latitude] = subsolarPoint(NOW);
+    const night = flight({ callsign: 'AAL1', velocity: 330, longitude: longitude + 180, latitude: -latitude });
+    const unnamed = flight({ callsign: 'N280YB', velocity: 300, longitude, latitude });
+    const named = flight({ callsign: 'AAL2', velocity: 290, longitude, latitude });
+    const slower = flight({ callsign: 'AAL3', velocity: 280, longitude, latitude });
+    expect(daylitFlight([night, unnamed, slower, named], NOW, airlines))
+      .toEqual({ flight: named, operator: 'American Airlines', fastest: false });
+    expect(daylitFlight([night, slower, named], NOW, airlines)).toMatchObject({ flight: named, fastest: true });
+    expect(daylitFlight([night, unnamed], NOW, airlines)).toBeNull();
+    expect(daylitFlight([night, named], NOW, new Map())).toBeNull();
+  });
+
   it('has no winner among implausible readings only', () => {
     expect(highestFlight([flight({ baroAltitude: 40_000 })])).toBeNull();
   });
@@ -149,5 +163,12 @@ describe('openingTime', () => {
   it('opens at the end of the recording when a projection follows, else at its start', () => {
     expect(openingTime({ start: 1, recordedEnd: 5, end: 9 })).toBe(5);
     expect(openingTime({ start: 1, recordedEnd: 5, end: 5 })).toBe(1);
+  });
+
+  it('does not skip a long recording for a minute and a half of landings, nor a full hour ahead', () => {
+    const hours = (n: number) => n * 3_600_000;
+    expect(openingTime({ start: 0, recordedEnd: hours(1), end: hours(1) + 90_000 })).toBe(0);
+    expect(openingTime({ start: 0, recordedEnd: 30_000, end: 120_000 })).toBe(30_000);
+    expect(openingTime({ start: 0, recordedEnd: hours(3), end: hours(4) })).toBe(hours(3));
   });
 });

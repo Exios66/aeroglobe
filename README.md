@@ -1,128 +1,88 @@
+<div align="center">
+
 # AeroGlobe
 
-Recorded air traffic on a 3D Earth, lit by the Sun as it was at that moment. Pick an aircraft to follow it, or let a motion model carry the whole sky forward an hour.
+**Recorded air traffic on a 3D Earth, lit by the Sun as it was at that minute.**
 
-**[Open AeroGlobe](https://exios66.github.io/aeroglobe/)**
+Pick an aircraft and fly behind it, or let a motion model carry the whole sky forward an hour.
 
-![Thousands of aircraft over the Americas and Europe at dusk, coloured by altitude](docs/screenshots/globe.jpg)
+[![Live demo](https://img.shields.io/badge/Live_demo-open-0A66C2?style=flat-square)](https://exios66.github.io/aeroglobe/)
+[![Case study](https://img.shields.io/badge/Case_study-read-0A66C2?style=flat-square)](https://exios66.github.io/resume/projects/aeroglobe.html)
+[![License: MIT](https://img.shields.io/badge/License-MIT-555555?style=flat-square)](LICENSE)
+
+[![Thousands of aircraft over the Americas and Europe at dusk, colored by altitude](docs/screenshots/globe.jpg)](https://exios66.github.io/aeroglobe/)
+
+</div>
+
+## At a glance
 
 | | |
 | --- | --- |
-| ![An aircraft seen from behind at 40,000 ft, with its instruments beside it](docs/screenshots/chase.jpg) | ![A simulated flight from Copenhagen to Stockholm with its altitude profile](docs/screenshots/flight.jpg) |
-| ![The same globe in the day theme](docs/screenshots/day.jpg) | ![Northern Europe at night, with city lights and aircraft](docs/screenshots/europe.jpg) |
+| **Data** | 12,476 real aircraft from the OpenSky Network, recorded on 8 November 2026 |
+| **Accuracy** | 31 seconds ahead, the projected position is within 78 m of the real one for half of the airborne aircraft, and within 540 m for 90%. That matches flying straight on. Where two reports already show a turn, the model is usually closer 7 seconds later: a median of 63 m against 104 m ([how it was measured](docs/evaluation.md)) |
+| **Hosting** | Static files only: no server, database or API key |
+| **Tests** | 1,077 automated tests in 90 files, all passing on 24 December 2026 |
+| **Built with** | TypeScript, React, CesiumJS, WebGL, Node.js, Vitest |
+
+This is a recording, not a live feed. Projected and simulated traffic is always labeled as such.
 
 ## What it does
 
-- **Shows a whole recording at once**, more than 11,000 aircraft in the current one, each drawn as a point of light far away and as a lit airframe close up. Colour is altitude, from amber near the ground to pale blue at cruise.
-- **Keeps recorded, projected and simulated apart.** The public recording covers about half a minute, so AeroGlobe projects the traffic onward for an hour. Projected motion says so in words, is dashed where it is drawn, and fades as it becomes less certain. The sample day is simulated and says so everywhere.
-- **Lights the globe correctly.** Day, night, twilight and city lights follow the Sun's position at the time on the clock.
-- **Follows a flight.** Orbit it or fly behind it, with heading, bank, altitude, speed, Mach, outside temperature and the height of the Sun beside it.
-- **Finds things.** Search by callsign, airline, airport or route, such as `ORD-DEN` or `jfk to lhr`. Filter by altitude, phase, region and airline.
-- **Takes you on a tour** of views worked out from the loaded data.
-- **Keeps a personal logbook** in your browser, with arcs on the globe, totals, and JSON and CSV import and export. Nothing is uploaded.
-- **Adapts.** Night and day themes, phone and desktop layouts, keyboard use, reduced motion, three levels of drawing quality, and links that reopen the same view.
+- **Shows the whole sky at once.** Each aircraft is a point of light from afar and a lit airframe up close, colored by altitude.
+- **Lights the Earth correctly.** Day, night, twilight and city lights follow the Sun's position at the time on the clock.
+- **Follows any flight** from orbit or from behind, with its instruments and altitude profile.
+- **Finds things.** Search by airline, callsign, airport or route, filter the traffic, or take the guided tour.
+- **Adapts.** Phone and desktop layouts, day and night themes, keyboard control, and links that reopen the same view.
 
-Press `/` to search and the space bar to play or pause. With the globe in focus, the arrow keys turn it, and plus and minus zoom.
+| | |
+| --- | --- |
+| ![An airliner seen from behind in daylight, with its instruments beside it](docs/screenshots/chase.jpg) | ![Northern Europe at night, with city lights and aircraft](docs/screenshots/europe.jpg) |
 
 ## How it works
 
-```
-OpenSky snapshot ─┐
-adsb.lol archive ─┼─► pipeline/ ─► static JSON ─► motion model ─► one instanced draw ─► globe
-simulated day   ──┘   segment,     hourly chunks,   src/sim/        per kind of aircraft
-                      simplify     flight index                     src/globe/fleet/
+```mermaid
+flowchart LR
+  A["Position reports<br/>(OpenSky, adsb.lol, simulated)"] --> B["Data pipeline<br/>clean, simplify, segment"]
+  B --> C[("Static JSON")]
+  C --> D["Motion model<br/>every aircraft, any instant"]
+  D --> E["Instanced WebGL<br/>inside CesiumJS"]
 ```
 
-- **Motion** (`src/sim/`). Recorded points are joined by cubic Hermite curves, so aircraft turn instead of snapping. Speed and heading are the reported ones, and bank angle comes from the curve's sideways acceleration. Past the last observation, an aircraft follows a great circle while its turn and climb rates decay.
-- **Drawing** (`src/globe/`). The fleet is drawn by custom instanced WebGL commands inside CesiumJS rather than as Cesium entities. Sizes, crowding and picking are worked out on the CPU so that what you see is what you can click. A paused globe draws nothing.
-- **Hosting.** The public site is static files. Imagery, coastlines, time zones and fonts are bundled, so the globe works without a map server or an API key. Network imagery only sharpens it.
+Three places to start reading:
 
-| Layer | Technology |
+- [`src/sim/fleet.ts`](src/sim/fleet.ts) is the motion model. It works out where every aircraft is at any instant, following smooth curves between reports and dead reckoning after the last one.
+- [`scripts/evaluation.ts`](scripts/evaluation.ts) measures that model. It hides reports the model has not seen and compares it with two simple baselines.
+- [`pipeline/build.ts`](pipeline/build.ts) turns a day of raw reports into hourly files, and replaces the old ones only when every file is written.
+
+## Find your way around
+
+| Folder | Contents |
 | --- | --- |
-| Interface | React 18, TypeScript, Tailwind CSS, Zustand |
-| Globe | CesiumJS with custom WebGL primitives and shaders |
-| Data | Node.js pipeline to static JSON; OpenSky, adsb.lol, or simulated |
-| Optional API | Express, for current traffic during development |
-| Tests | Vitest and Testing Library |
-
-The design is described in [the redesign notes](docs/superpowers/specs/2026-12-22-portfolio-redesign-design.md), and changes are listed in the [changelog](CHANGELOG.md).
+| [`src/`](src) | The app: motion model (`sim`), 3D scene (`globe`), interface (`components`), search and state |
+| [`pipeline/`](pipeline) | Raw position reports to static files ([guide](pipeline/README.md)) |
+| [`scripts/`](scripts) | Build preparation, checks and the accuracy evaluation |
+| [`tests/`](tests) | Tests, grouped by the part they cover |
+| [`shared/`](shared), [`server/`](server) | Data formats used by both halves, and an optional development API |
+| [`docs/`](docs) | [Architecture and decisions](docs/architecture.md), [evaluation](docs/evaluation.md), [development and deployment](docs/development.md) |
 
 ## Run it
 
-You need Node.js 22.12 or newer and a browser with WebGL.
+You need Node.js 22.12 or newer. No key or account is needed.
 
 ```bash
 npm install
-DATA_SOURCE=sample npm run build     # prepares the simulated day; needs no network
-npm run dev                          # http://localhost:5173
+npm run data:simulate    # a simulated day of traffic, made on your machine
+npm run dev              # http://localhost:5173
 ```
 
-No key or account is needed. To use a real recording, run `npm run build` without `DATA_SOURCE`: it asks OpenSky for a new snapshot and keeps the previous one if OpenSky cannot be reached.
+## Limits
 
-| `DATA_SOURCE` | What the build contains |
-| --- | --- |
-| `snapshot` (default) | A new OpenSky snapshot and the simulated day |
-| `sample` | The simulated day and the snapshot already in `public/data/` |
-| `fixtures` (default in CI) | The simulated day alone, always the same. It removes any recording from `public/data/` |
+- The recording is about half a minute long. Accuracy beyond that has not been measured, although the app can project for an hour.
+- No full historical day is published yet. The pipeline can process one.
+- It has been checked in Chromium, not yet in Safari, Firefox or on a real phone.
 
-`npm run dev:all` also starts the Express API and shows current traffic from it instead of the prepared data. If OpenSky does not answer, the API returns made-up aircraft and labels them as such. Optional settings and keys are described in [`.env.example`](.env.example).
+## Data and license
 
-### Checks
+The code is under the [MIT License](LICENSE). The data keeps its own terms: flight data from [The OpenSky Network](https://opensky-network.org) is CC BY-NC 4.0, which rules out commercial use. Airport and airline names come from [OurAirports](https://ourairports.com) (public domain) and [OpenFlights](https://openflights.org) (ODbL) ([details](pipeline/inputs/SOURCES.md)), imagery from NASA Earth Observatory and Natural Earth ([details](public/textures/SOURCES.md)), and time zones and street tiles from © OpenStreetMap contributors (ODbL). Typefaces are B612 and Archivo (OFL). Not for navigation.
 
-```bash
-npm run lint
-npm test
-DATA_SOURCE=sample npm run build
-npm run build:check
-```
-
-`build:check` confirms that every file the page names exists, that the data has aircraft that move, and that the fonts, imagery and link preview are in place.
-
-## Deploy
-
-The site is the `gh-pages` branch, served from its root:
-
-```bash
-DATA_SOURCE=sample VITE_BASE=/aeroglobe/ npm run build
-VITE_BASE=/aeroglobe/ npm run build:check
-# Commit the contents of dist/ to gh-pages.
-```
-
-This republishes the recording in `public/data/`, which git does not track. On a fresh clone, or after a `fixtures` build, first copy `data/` from the `gh-pages` branch to `public/data/`. Leave out `DATA_SOURCE` to take a new recording instead. Before publishing, check that `build:check` says the page opens on a day marked `(opensky)`, not `(simulated)`.
-
-Automatic Vercel deployments are switched off. `VITE_DATA_BASE_URL`, read at build time, points the app at data published elsewhere.
-
-## Historical data
-
-Historical (adsb.lol) days are built and published from the owner's machine to an orphan `data` branch; point `VITE_DATA_BASE_URL` at `https://raw.githubusercontent.com/Exios66/aeroglobe/data/` (or any host serving that directory) to use them. `data:publish` only ever force-pushes the `data` branch, never `gh-pages`. No GitHub Actions are involved. Use Node 22.12+ and `git`. The design is in `docs/superpowers/specs/2026-10-14-aeroglobe-historical-first-design.md`.
-
-```
-npm run data:pull                       # fresh machine only: restore the published data branch into ./data-out (or start empty)
-npm run data:tz                         # once: download time-zone polygons
-npm run data:build -- --date 2026-10-12 --source adsblol --out data-out --work-dir data-work --tz pipeline/inputs/cache/timezones.geojson
-npm run data:check
-npm run data:publish                    # force-pushes the single-commit `data` branch
-```
-
-A full global day needs about 10 GB of free disk and about 6 GB of RAM. The `data:build` script already raises the Node heap to 6 GB; if a day still runs out of memory, edit the `--max-old-space-size` number in `package.json`. Notes:
-
-- `data:pull` is only for a fresh machine; it refuses a non-empty `data-out`.
-- Downloads go to the OS temp dir (`TMPDIR` / `TEMP`) unless `--work-dir` is given, and need about 10 GB there. A failed build keeps the downloads so re-running resumes; a successful build deletes them.
-- Each publish re-uploads the whole window, since the branch is replaced by a single commit.
-- `VITE_DATA_BASE_URL` is read at build time, so changing it in Vercel needs a redeploy.
-
-An optional `GITHUB_TOKEN` raises GitHub API rate limits. Attribution: "© adsb.lol contributors, ODbL".
-
-## Data and credits
-
-- Flight data: [The OpenSky Network](https://opensky-network.org), CC BY-NC 4.0; adsb.lol contributors, ODbL.
-- Airport and airline names: [OurAirports](https://ourairports.com), public domain, and [OpenFlights](https://openflights.org), ODbL. Details are in [`pipeline/inputs/SOURCES.md`](pipeline/inputs/SOURCES.md).
-- Imagery: NASA Earth Observatory. Coastlines and borders: Natural Earth. Details are in [`public/textures/SOURCES.md`](public/textures/SOURCES.md).
-- Time zones and optional street tiles: © OpenStreetMap contributors, ODbL.
-- Typefaces: B612 and Archivo, SIL Open Font License.
-
-AeroGlobe is for looking and learning, not for navigation.
-
-## License
-
-MIT. See [LICENSE](LICENSE). The licences above apply to the data.
+Built by [Jack J. Burleson](https://exios66.github.io/resume/). See the [case study](https://exios66.github.io/resume/projects/aeroglobe.html) for the story behind it, or the [changelog](CHANGELOG.md) for its history.

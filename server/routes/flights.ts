@@ -57,9 +57,12 @@ flightsRouter.get('/live', async (req, res) => {
     res.status(400).json({ error: 'Invalid bbox: expected lon1,lat1,lon2,lat2 with min <= max inside their ranges.' });
     return;
   }
-  const time = typeof req.query.time === 'string' ? Number(req.query.time) : undefined;
+  if (req.query.time !== undefined) {
+    res.status(400).json({ error: 'Only current traffic is available: OpenSky gives no past traffic without an account.' });
+    return;
+  }
   const bbox = parsed.status === 'valid' ? parsed.bbox : undefined;
-  const cacheKey = `live:${bbox?.join(',') ?? 'global'}:${time ?? 'now'}`;
+  const cacheKey = `live:${bbox?.join(',') ?? 'global'}`;
   const cached = serverCache.get<{
     flights: unknown[];
     source: 'opensky' | 'mock';
@@ -72,10 +75,7 @@ flightsRouter.get('/live', async (req, res) => {
     return;
   }
 
-  const payload = await fetchLiveAircraftStates({
-    bbox,
-    time: Number.isFinite(time) ? time : undefined,
-  });
+  const payload = await fetchLiveAircraftStates({ bbox });
 
   const responseBody = {
     ...payload,

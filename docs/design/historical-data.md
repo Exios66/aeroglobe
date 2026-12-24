@@ -1,8 +1,8 @@
 # AeroGlobe — Historical-First Redesign
 
 - **Date:** 2026-10-14
-- **Status:** Draft for review
-- **Supersedes:** the delivery model in `aeroglobe plan.docx` v1.0 (live-API-first). Product vision, stack and UI inventory from that plan still stand unless changed here.
+- **Status:** The pipeline and file formats were built as described here. The browser side was replaced by [globe-and-motion.md](globe-and-motion.md). The scheduled workflows and the serverless live overlay were not built.
+- **Supersedes:** the delivery model in the first plan, v1.0, (live-API-first). Product vision, stack and UI inventory from that plan still stand unless changed here.
 
 ## 1. Intent
 

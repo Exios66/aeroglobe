@@ -4,6 +4,7 @@ import {
   ImageryLayer,
   Material,
   OpenStreetMapImageryProvider,
+  SkyBox,
   UrlTemplateImageryProvider,
   buildModuleUrl,
   type ImageryProvider,
@@ -242,6 +243,9 @@ function overlayLayers(world: WorldGeometry, theme: Theme): VectorLayer[] {
  * thinned on the day side to look the same there.
  */
 export const LIT_OVERLAY: LayerLook = { ...PLAIN, brightness: 2.6, dayAlpha: 0.45, nightAlpha: 1 };
+
+/** Coasts and borders are quieter: at full strength they are as bright as the aircraft that cross them. */
+const LIT_OUTLINES: LayerLook = { ...LIT_OVERLAY, dayAlpha: 0.28, nightAlpha: 0.7 };
 
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
 
@@ -528,7 +532,8 @@ export function createEnvironment(viewer: Viewer): Environment {
     const lift = settings.atmosphere && satellite ? 1 : 1.5;
     for (const slot of ['day', 'dayDetail'] as const) style(slot, { ...PLAIN, brightness: lift });
     for (const slot of ['night', 'nightDetail'] as const) style(slot, { ...PLAIN, brightness: LAMP_LIFT, dayAlpha: 0 });
-    for (const slot of ['lines', 'graticule'] as const) style(slot, lit ? LIT_OVERLAY : PLAIN);
+    style('lines', lit ? LIT_OUTLINES : PLAIN);
+    style('graticule', lit ? LIT_OVERLAY : PLAIN);
     followHeight();
     return { lit, chart };
   };
@@ -545,17 +550,20 @@ export function createEnvironment(viewer: Viewer): Environment {
     if (lit && world && typeof uniforms.water === 'string') uniforms.water = waterMask(world) ?? uniforms.water;
   };
 
-  const { skyBox } = scene;
+  let skyBox: SkyBox | undefined;
   let skyAsked = false;
   const askSky = () => {
-    if (skyAsked || !skyBox) return;
+    // The stars are twice the download of the aircraft and matter less, so they wait for the picture of the
+    // Earth, whose arrival or failure brings this round again.
+    if (skyAsked || loading.has('day')) return;
     skyAsked = true;
     const space = Color.fromCssColorString(SPACE.night).toBytes();
     loadSky((face) => buildModuleUrl(`Assets/Textures/SkyBox/tycho2t3_80_${face}.jpg`), [space[0], space[1], space[2]])
       .then((faces) => {
         if (destroyed) return;
-        skyBox.sources = faces as unknown as typeof skyBox.sources;
-        requestRender();
+        // Cesium uploads ImageData as readily as the element types it declares.
+        skyBox = new SkyBox({ sources: faces as unknown as SkyBox['sources'] });
+        refresh();
       })
       .catch(() => console.warn('The star map failed to load.'));
   };

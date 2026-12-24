@@ -12,10 +12,13 @@ import { countryName, formatAltitude } from '../../utils/format';
 import { seekToFlight } from '../flight/AircraftHistoryPanel';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
+import { useFeed } from '../layout/feed';
 import { SearchResults, type SearchGroup, type SearchOption } from './SearchResults';
 
 /** Low enough to see runways and approach traffic, high enough to see the city around them. */
 const AIRPORT_VIEW_HEIGHT_M = 90_000;
+
+const SEARCH_HINT = 'Search by callsign, operator, city, airport code, or a pair of airports.';
 
 /**
  * Selects a flight. One outside the loaded hour is reached by moving the clock to its departure.
@@ -52,6 +55,9 @@ export function SearchBar() {
   const flights = useFlightStore((state) => state.flights);
   const traffic = useTraffic();
   const catalog = useCatalogStore();
+  const days = useUiStore((state) => state.dataDays);
+  const selectedDay = useUiStore((state) => state.selectedDataDay);
+  const { isLoading, retry } = useFeed();
   const units = useSettingsStore((state) => state.settings.units);
   const onePanel = useOnePanel();
   const examples = useMemo(
@@ -71,6 +77,36 @@ export function SearchBar() {
     setOpen(false);
     setActive(-1);
   };
+
+  /** The simulated day, the only one sure to have routes and whole flights, while another is on the globe. */
+  const simulatedDay = catalog.dayDate === null
+    ? undefined
+    : days.find((day) => day.source === 'simulated' && day.date !== catalog.dayDate);
+  const openSimulatedDay = () => {
+    if (!simulatedDay) return;
+    const ui = useUiStore.getState();
+    // The opening title describes the day that is about to leave.
+    ui.setIntroOpen(false);
+    // Already chosen but not on the globe: it failed to load, and choosing it again would change nothing.
+    if (ui.selectedDataDay === simulatedDay.date) retry();
+    else ui.setSelectedDataDay(simulatedDay.date);
+  };
+  const openingDay = isLoading && simulatedDay !== undefined && simulatedDay.date === selectedDay;
+
+  const airportOption = (hit: AirportHit): SearchOption => ({
+    key: `airport-${hit.icao}`,
+    kind: 'airport',
+    title: hit.code,
+    detail: [hit.name, countryName(hit.country)].filter(Boolean).join(', '),
+    choose: () => {
+      // The opening title would lie over the place, and the camera would leave room for it.
+      useUiStore.getState().setIntroOpen(false);
+      useGlobeApi.getState().api?.flyOver({ longitude: hit.longitude, latitude: hit.latitude, height: AIRPORT_VIEW_HEIGHT_M });
+      setQuery(hit.code);
+      setAirport(hit);
+      setActive(-1);
+    },
+  });
 
   const groups: SearchGroup[] = [];
   const group = (title: string, options: SearchOption[]) => {
@@ -96,13 +132,25 @@ export function SearchBar() {
   });
 
   if (query.trim().length < 2) {
-    group('Try one of these', examples.map(({ query: example, finds }) => ({
-      key: `example-${example}`,
-      kind: 'hint',
-      title: example,
-      detail: finds,
-      choose: () => change(example),
-    })));
+    group('Try one of these', [
+      ...examples.map(({ query: example, finds }): SearchOption => ({
+        key: `example-${example}`,
+        kind: 'hint',
+        title: example,
+        detail: finds,
+        choose: () => change(example),
+      })),
+      ...(simulatedDay && !openingDay ? [{
+        key: 'simulated-day',
+        kind: 'day' as const,
+        title: 'See a full simulated day',
+        detail: 'Flights from takeoff to landing, with routes',
+        choose: () => {
+          openSimulatedDay();
+          finish();
+        },
+      }] : []),
+    ]);
   } else if (airport) {
     for (const { title, results } of search.airportGroups) group(title, results.map(flightOption));
   } else {
@@ -111,7 +159,7 @@ export function SearchBar() {
       flightOptions.push({
         key: 'show-only',
         kind: 'filter',
-        title: `Show only these ${search.total.toLocaleString('en-US')} aircraft`,
+        title: `Show only the ${search.total.toLocaleString('en-US')} on the globe now`,
         detail: 'Hides the rest until you clear the filter',
         choose: () => {
           setFilter({ searchQuery: search.text });
@@ -128,20 +176,21 @@ export function SearchBar() {
       aside: route.flights === 1 ? '1 flight' : `${route.flights} flights`,
       choose: () => change(route.label.replace(' → ', '-')),
     })));
-    group('Airports', search.airports.map((hit) => ({
-      key: `airport-${hit.icao}`,
-      kind: 'airport',
-      title: hit.code,
-      detail: [hit.name, countryName(hit.country)].filter(Boolean).join(', '),
-      choose: () => {
-        // The opening title would lie over the place, and the camera would leave room for it.
-        useUiStore.getState().setIntroOpen(false);
-        useGlobeApi.getState().api?.flyOver({ longitude: hit.longitude, latitude: hit.latitude, height: AIRPORT_VIEW_HEIGHT_M });
-        setQuery(hit.code);
-        setAirport(hit);
-        setActive(-1);
-      },
-    })));
+    group('Airports', search.airports.map(airportOption));
+    if (search.emptyRoute) {
+      const { from, to, dayHasRoutes } = search.emptyRoute;
+      if (!dayHasRoutes && simulatedDay && !openingDay && from.icao !== to.icao) {
+        // The list stays open, and so does the text: it is searched again once the day has loaded.
+        group('Routes', [{
+          key: 'simulated-day',
+          kind: 'day',
+          title: 'Open the simulated day',
+          detail: `Looks for ${from.code} to ${to.code} there`,
+          choose: openSimulatedDay,
+        }]);
+      }
+      group('Airports', (from.icao === to.icao ? [from] : [from, to]).map(airportOption));
+    }
     if (search.suggestion) {
       const { suggestion } = search;
       group('Did you mean', [{ key: 'suggestion', kind: 'hint', title: suggestion, choose: () => change(suggestion) }]);
@@ -150,14 +199,29 @@ export function SearchBar() {
   const options = groups.flatMap((entry) => entry.options);
   const current = active < options.length ? active : -1;
 
-  let status = '';
-  if (query.trim().length > 1 && !search.isSearching) {
-    if (airport && !options.length) status = `No flights to or from ${airport.name} are in this recording.`;
-    else if (!options.length || search.suggestion) status = `Nothing matches “${search.text}”.`;
-    else status = groups.map((entry) => `${entry.title}: ${entry.options.length}`).join('. ');
+  /** Why the query itself found nothing, and what to do about it. */
+  let empty: { message: string; hint: string | null } | null = null;
+  const settled = query.trim().length > 1 && !search.isSearching;
+  if (settled && !airport && search.emptyRoute) {
+    const { from, to, dayHasRoutes } = search.emptyRoute;
+    if (from.icao === to.icao) empty = { message: `That route starts and ends at ${from.code}.`, hint: 'You can look at the airport instead.' };
+    else if (openingDay) empty = { message: 'Opening the simulated day.', hint: null };
+    else if (dayHasRoutes) {
+      empty = { message: `No flights from ${from.code} to ${to.code} on this day.`, hint: 'You can look at either airport instead.' };
+    } else {
+      empty = {
+        message: 'No routes are available for this recording.',
+        hint: simulatedDay ? 'The simulated day has routes, but not every pair.' : 'You can look at either airport instead.',
+      };
+    }
+  } else if (settled && airport && !options.length) {
+    empty = { message: `No flights to or from ${airport.name} are in this recording.`, hint: SEARCH_HINT };
+  } else if (settled && (!options.length || search.suggestion)) {
+    empty = { message: `Nothing matches “${search.text}”.`, hint: SEARCH_HINT };
   }
-  const empty = query.trim().length > 1 && !search.isSearching && (!options.length || search.suggestion !== null);
-  const expanded = open && (options.length > 0 || empty);
+  const found = settled ? groups.map((entry) => `${entry.title}: ${entry.options.length}`).join('. ') : '';
+  const status = empty?.message ?? found;
+  const expanded = open && (options.length > 0 || empty !== null);
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     const last = options.length - 1;
@@ -244,7 +308,8 @@ export function SearchBar() {
         shown={expanded}
         groups={groups}
         active={current}
-        emptyMessage={empty ? status : null}
+        emptyMessage={empty?.message ?? null}
+        emptyHint={empty?.hint ?? null}
         onHover={setActive}
       />
       <p role="status" className="sr-only">{open ? status : ''}</p>

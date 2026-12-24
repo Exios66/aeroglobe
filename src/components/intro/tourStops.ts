@@ -42,13 +42,15 @@ const speed = (ms: number, units: Units) => {
 };
 
 function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourStop | null {
-  const flight: Flight | null = insights.fastest ?? insights.highest;
+  // An airline in daylight makes the better picture, so it is followed before a faster aircraft in the dark.
+  const { daylit } = insights;
+  const flight: Flight | null = daylit?.flight ?? insights.fastest ?? insights.highest;
   if (!flight) return null;
   const name = flight.callsign?.trim() || flight.icao24.toUpperCase();
   const was = kind === 'live' ? 'is' : 'was';
   const altitude = length(flight.baroAltitude ?? 0, units);
   const groundSpeed = speed(flight.velocity ?? 0, units);
-  if (flight !== insights.fastest) {
+  if (!daylit && flight !== insights.fastest) {
     return {
       id: 'flight',
       title: `The highest aircraft, ${name}`,
@@ -57,13 +59,15 @@ function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourSt
       flight: flight.icao24,
     };
   }
+  const rank = flight === insights.fastest ? 'The fastest aircraft'
+    : `The fastest ${daylit?.fastest ? 'aircraft in daylight' : 'flight in daylight with a known operator'}`;
   const wind = (flight.velocity ?? 0) > 285
     ? 'Ground speed includes the wind, and only a strong tailwind makes an airliner this quick.'
     : 'Ground speed includes the wind.';
   return {
     id: 'flight',
-    title: `The fastest aircraft, ${name}`,
-    body: `${name} ${was} doing ${groundSpeed} over the ground at ${altitude}. ${wind} The camera is following it.`,
+    title: `${rank}, ${name}`,
+    body: `${daylit ? `This ${daylit.operator} flight` : name} ${was} doing ${groundSpeed} over the ground at ${altitude}. ${wind} The camera is following it.`,
     view: null,
     flight: flight.icao24,
   };
@@ -72,7 +76,7 @@ function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourSt
 /** The guided views, with counts from the loaded data. Stops with nothing to show are left out. */
 export function tourStops(insights: SkyInsights, context: TourContext): TourStop[] {
   const { kind, clock, sunlight, projects, recordedEnd, palette } = context;
-  const { airborne, light, northAtlantic, busiest, time } = insights;
+  const { light, northAtlantic, busiest, time } = insights;
   const at = formatClockWithZone(time, clock);
   const live = kind === 'live';
   const simulated = kind === 'simulated';
@@ -108,7 +112,7 @@ export function tourStops(insights: SkyInsights, context: TourContext): TourStop
     stops.push({
       id: 'busiest',
       title: busiest.city ? `The busiest sky, near ${busiest.city}` : 'The busiest sky',
-      body: `${count(busiest.count)} aircraft ${live ? 'are' : 'were'} within 300 km of this point, the densest traffic in the ${dataName}. Colour shows altitude: ${palette === 'dusk' ? 'amber is low, blue' : 'blue is low, yellow'} is cruising height.`,
+      body: `${count(busiest.count)} aircraft ${live ? 'are' : 'were'} within 300 km of this point, the densest traffic in the ${dataName}. Color shows altitude: ${palette === 'dusk' ? 'amber is low, blue' : 'blue is low, yellow'} is cruising height.`,
       view: { longitude: busiest.longitude, latitude: busiest.latitude, height: 1_100_000 },
     });
   }
@@ -127,7 +131,7 @@ export function tourStops(insights: SkyInsights, context: TourContext): TourStop
   stops.push({
     id: 'finish',
     title: 'The rest is yours',
-    body: `All ${count(airborne)} aircraft in the air can be selected and followed. Search finds a flight, an airline or an airport, and Display changes how the globe looks.`,
+    body: 'Any aircraft on the globe can be selected and followed. Search finds a flight, an airline or an airport, and Display changes how the globe looks.',
     view: null,
   });
   return stops.filter((stop): stop is TourStop => stop !== null);

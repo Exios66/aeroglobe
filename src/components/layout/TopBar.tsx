@@ -1,13 +1,16 @@
 import { useIsMobile } from '../../hooks/useMediaQuery';
+import { useUiStore } from '../../store';
 import { cn } from '../../utils/cn';
+import { AboutIcon } from '../about/AboutIcon';
 import { SearchBar } from '../search/SearchBar';
-import { Icon } from '../ui/Icon';
-import { REPOSITORY_URL } from './Rail';
 import { StatusLine } from './StatusLine';
 
 /** The name, what is on screen, and search, over the part of the globe no panel covers. */
 export function TopBar({ hideSearch = false }: { hideSearch?: boolean }) {
   const isMobile = useIsMobile();
+  const open = useUiStore((state) => state.drawer === 'about');
+  const toggleDrawer = useUiStore((state) => state.toggleDrawer);
+  const setTourStep = useUiStore((state) => state.setTourStep);
   return (
     <header className="over-globe top-bar pointer-events-none absolute top-0 z-[25]">
       <div className="top-bar-grid">
@@ -15,15 +18,19 @@ export function TopBar({ hideSearch = false }: { hideSearch?: boolean }) {
           <div className="flex items-center justify-between">
             <h1 className="display text-[1.375rem] text-ink">AeroGlobe</h1>
             {isMobile && (
-              <a
-                href={REPOSITORY_URL}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Source code on GitHub"
-                className="pointer-events-auto -my-2 -mr-2 grid h-11 w-11 place-items-center text-muted"
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls="drawer-about"
+                onClick={() => {
+                  setTourStep(null);
+                  toggleDrawer('about');
+                }}
+                className={cn('pointer-events-auto -my-2 -mr-2 flex h-11 items-center gap-1.5 px-2', open ? 'text-ink' : 'text-ink/80')}
               >
-                <Icon name="external" />
-              </a>
+                <AboutIcon size={18} />
+                About
+              </button>
             )}
           </div>
           <div className="top-bar-status mt-1"><StatusLine /></div>

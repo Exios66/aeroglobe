@@ -288,12 +288,58 @@ describe('Fleet, past the last observation', () => {
   });
 
   it.each([
-    ['on the runway', 0, 73], ['on short final', 145, 70], ['level on the approach', 760, 90],
-  ])('does not send an aircraft %s on across the country', (_, altitude, speed) => {
+    ['on the runway', 0, 73, 0], ['on short final', 145, 70, SILENCE_LIMIT_S], ['level on the approach', 760, 90, SILENCE_LIMIT_S],
+  ])('does not send an aircraft %s on across the country', (_, altitude, speed, projectableS) => {
     const fleet = new Fleet([flight('a', cruise(51.6, 25.3, 158, speed, [0], altitude))]);
-    expect(fleet.canProject).toBe(false);
-    expect(fleet.sample('a', SILENCE_LIMIT_S, OPTIONS)!.source).toBe(RECORDED);
+    expect(fleet.projectableS).toBe(projectableS);
+    // The clock runs as far as there is something to see, and no further.
+    const landing = timeWindow(new Fleet([flight('a', cruise(51.6, 25.3, 158, speed, [0, 5], altitude))]), true)!;
+    expect(landing.end - landing.recordedEnd).toBe(projectableS * 1000);
+    expect(fleet.sample('a', SILENCE_LIMIT_S, OPTIONS)!.source).toBe(altitude > 0 ? PROJECTED : RECORDED);
     expect(fleet.sample('a', SILENCE_LIMIT_S + 1, OPTIONS)).toBeNull();
+  });
+
+  it('brings an aircraft on its approach down along its course, then stops it there', () => {
+    const track = cruise(-0.4, 51.5, 90, 70, [0], 150);
+    const fleet = new Fleet([flight('a', track)]);
+    const flown = (time: number) => {
+      const { longitude, latitude } = fleet.sample('a', time, OPTIONS)!;
+      return distanceM([track[0].longitude, track[0].latitude], [longitude, latitude]);
+    };
+    // One report gives no descent rate, so it follows the standard 3 degree slope: 150 m in 2,862 m, or 40.9 s.
+    const halfway = fleet.sample('a', 20, OPTIONS)!;
+    expect(halfway.altitudeM).toBeCloseTo(76.6, 0);
+    expect(halfway.onGround).toBe(false);
+    expect(flown(20)).toBeCloseTo(1_400, -1);
+    const down = fleet.sample('a', 60, OPTIONS)!;
+    expect(down).toMatchObject({ onGround: true, altitudeM: 0, speedMs: 0, verticalMs: 0, projectedS: 60 });
+    expect(flown(60)).toBeCloseTo(2_862, -1);
+    expect(flown(80)).toBeCloseTo(flown(60), 3);
+    expect(fleet.sample('a', 60, { ...OPTIONS, project: false })!.source).toBe(RECORDED);
+  });
+
+  it('keeps a low aircraft level when two reports show it level', () => {
+    const fleet = new Fleet([flight('a', cruise(-122.4, 45.5, 90, 47, [0, 31], 221))]);
+    expect(fleet.sample('a', 31 + SILENCE_LIMIT_S, OPTIONS)).toMatchObject({ onGround: false, altitudeM: 221, verticalMs: 0 });
+    expect(fleet.sample('a', 32 + SILENCE_LIMIT_S, OPTIONS)).toBeNull();
+  });
+
+  it.each([
+    // A normal descent stays within the noise over a second, so the last two reports alone cannot call it level.
+    ['by the standard slope when its reports are a second apart', [0, 1], [122, 114], -72 * Math.tan(Math.PI / 60)],
+    ['by an earlier report when the last two are close', [0, 23, 31], [945, 792, 785], -160 / 31],
+  ])('brings an approach down %s', (_, times, altitudes, rate) => {
+    const track = cruise(-0.4, 51.5, 90, 72, times).map((point, i) => ({ ...point, altitude: altitudes[i] }));
+    const fleet = new Fleet([flight('a', track)]);
+    const last = altitudes.length - 1;
+    expect(fleet.sample('a', times[last] + 10, OPTIONS)!.altitudeM).toBeCloseTo(altitudes[last] + 10 * rate, 0);
+  });
+
+  it('takes the descent rate of an approach from its reports when there are two', () => {
+    const track = cruise(-0.4, 51.5, 90, 70, [0, 20], 400).map((point, i) => ({ ...point, altitude: 400 - i * 120 }));
+    const fleet = new Fleet([flight('a', track)]);
+    expect(fleet.sample('a', 40, OPTIONS)!.altitudeM).toBeCloseTo(160, 0);
+    expect(fleet.sample('a', 70, OPTIONS)!.onGround).toBe(true);
   });
 
   it('projects low aircraft that are climbing, or too slow to be on an airliner approach', () => {

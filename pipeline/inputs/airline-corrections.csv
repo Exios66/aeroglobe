@@ -1,0 +1,91 @@
+icao,iata,name,callsign,source
+ABX,GB,ABX Air,ABEX,openflights
+AKJ,QP,Akasa Air,AKASA AIR,flightaware
+APJ,MM,Peach Aviation,AIR PEACH,flightaware
+ARE,4C,LATAM Airlines Colombia,,iata
+ASP,,AirSprint,AIRSPRINT,flightaware
+ATN,8C,Air Transport International,AIR TRANSPORT,flightaware
+BCS,QY,European Air Transport Leipzig,EUROTRANS,flightaware
+BEL,SN,Brussels Airlines,BEELINE,icao
+BOX,3S,AeroLogic,GERMAN CARGO,flightaware
+CAO,CA,Air China Cargo,AIRCHINA FREIGHT,flightaware
+CAP,,Civil Air Patrol,CAP,faa
+CJT,W8,Cargojet Airways,CARGOJET,icao
+CKK,CK,China Cargo Airlines,CARGO KING,flightaware
+CKS,K4,Kalitta Air,CONNIE,flightaware
+CLX,CV,Cargolux,CARGOLUX,flightaware
+CNS,,PlaneSense,CHRONOS,flightaware
+CXK,,ATP Flight School,CAREER TRACK,faa
+DWI,DM,Arajet,,wikipedia
+EDV,9E,Endeavor Air,ENDEAVOR,faa
+EFW,,BA EuroFlyer,GRIFFIN,flightaware
+EJM,,Executive Jet Management,JET SPEED,flightaware
+EJU,,easyJet Europe,,icao
+ENT,E4,Enter Air,ENTERAIR,flightaware
+EOK,,Aero K Airlines,,faa
+EPI,,Epic Flight Academy,EPIC RED,flightaware
+ERU,,Embry-Riddle Aeronautical University,RIDDLE,faa
+EZS,DS,easyJet Switzerland,,iata
+FBU,BF,French Bee,,wikipedia
+FDX,FX,FedEx Express,FEDEX,wikipedia
+FFL,,ForeFlight,FOREFLIGHT,flightaware
+FLE,F8,Flair Airlines,FLAIR,flightaware
+FRG,,Freight Runners Express,FREIGHT RUNNERS,openflights
+HFA,,Air Haifa,AIR HAIFA,faa
+HOP,,HOP!,AIR HOP,iata
+ITY,AZ,ITA Airways,ITARROW,wikipedia
+JAF,TB,TUI fly Belgium,,iata
+JAT,,JetSMART,,icao
+JES,,JetSMART Argentina,,flightaware
+JIA,OH,PSA Airlines,BLUE STREAK,flightaware
+JRE,,flyExclusive,JET SHARE,flightaware
+JSX,,JSX,BIGSTRIPE,flightaware
+JTL,,Jet Linx,JETLINX,flightaware
+KMM,KM,KM Malta Airlines,SKYKNIGHT,wikipedia
+KNE,XY,flynas,NAS EXPRESS,flightaware
+LAN,LA,LATAM Airlines,LAN,iata
+LHX,,Lufthansa City Airlines,,iata
+LNK,4Z,Airlink,LINK,openflights
+LOG,LM,Loganair,LOGAN,flightaware
+LPE,LP,LATAM Airlines Peru,LANPERU,iata
+LTA,,LIFT Training Academy,LIFT,flightaware
+LXJ,,Flexjet,FLEXJET,flightaware
+LYM,,Key Lime Air,KEY LIME,openflights
+MSC,SM,Air Cairo,AIR CAIRO,flightaware
+MTU,,Middle Tennessee State University,BLUE RAIDER,flightaware
+MVK,,North Star Aviation,,flightaware
+MXY,MX,Breeze Airways,MOXY,flightaware
+NCA,KZ,Nippon Cargo Airlines,NIPPON CARGO,openflights
+NDU,,University of North Dakota,SIOUX,flightaware
+NJE,,NetJets Europe,FRACTION,flightaware
+NOS,NO,Neos,MOONFLOWER,flightaware
+NOZ,DY,Norwegian Air Shuttle,NORSEMAN,flightaware
+NSZ,D8,Norwegian Air Sweden,NORLIGHT,flightaware
+OCN,4Y,Discover Airlines,,iata
+PAG,,Perimeter Aviation,PERIMETER,openflights
+PDT,PT,Piedmont Airlines,PIEDMONT,openflights
+ROU,RV,Air Canada Rouge,ROUGE,icao
+RUK,RK,Ryanair UK,BLUEMAX,flightaware
+SFR,FA,FlySafair,CARGO,flightaware
+SHT,BA,British Airways Shuttle,SHUTTLE,openflights
+SJX,JX,Starlux Airlines,STARWALKER,flightaware
+TAI,TA,Avianca El Salvador,TACA,flightaware
+TAM,JJ,LATAM Airlines Brasil,TAM,iata
+TAY,3V,ASL Airlines Belgium,QUALITY,flightaware
+TGW,TR,Scoot,SCOOTER,flightaware
+TKJ,VF,AJet,ANATOLIAN,wikipedia
+TOM,BY,TUI Airways,TOMJET,flightaware
+TRF,,Thrust Flight,THRUST,flightaware
+TUI,,TUIfly,,iata
+TVS,QS,Smartwings,SKYTRAVEL,flightaware
+TWY,,Sunset Aviation,TWILIGHT,flightaware
+UPS,5X,UPS Airlines,UPS,flightaware
+VAR,,United Aviate Academy,VARNEY,flightaware
+VIV,VB,Viva Aerobus,AEROENLACES,flightaware
+VJA,,Vista America,ICONIC,flightaware
+VJT,,VistaJet,VISTA,flightaware
+VKG,DK,Sunclass Airlines,VIKING,iata
+VTE,LF,Contour Airlines,VOLUNTEER,wikipedia
+WMT,W4,Wizz Air Malta,WIZZ MALTA,flightaware
+WUK,W9,Wizz Air UK,WIZZ GO,wikipedia
+WUP,,Wheels Up,UP JET,flightaware

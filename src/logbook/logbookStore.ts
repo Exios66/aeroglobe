@@ -6,7 +6,7 @@ import {
 } from './db';
 
 /**
- * Personal logbook state (spec §6.7): local-first entries in IndexedDB when available,
+ * Personal logbook state: local-first entries in IndexedDB when available,
  * in-memory otherwise. Load happens lazily/once per session; all writes are awaited through
  * the storage backend so the store is the only place monorepo code touches persistence.
  */

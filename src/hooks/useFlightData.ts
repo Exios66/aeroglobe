@@ -19,10 +19,20 @@ type FlightDataState = {
 };
 
 /**
+ * Whether the clock was sent back and has not reached the end of the loaded traffic again. OpenSky gives only current
+ * traffic without an account, which would be wrong under such a clock.
+ */
+function isViewingPast(): boolean {
+  const { seekRequest, playbackTime, timeWindow } = useUiStore.getState();
+  if (!seekRequest?.past || !playbackTime || !timeWindow) return false;
+  return playbackTime.getTime() < timeWindow.recordedEnd - 1000;
+}
+
+/**
  * Returns stored flights, update/playback times, and load status. While mounted it polls the API
  * when `VITE_API_BASE_URL` is set. Otherwise it loads the chosen hour, or the one the day opens
  * on, from the static data directory, reports its source and starts playing. Caught errors become status messages; existing flights remain.
- * `retry` re-runs the static load after a failure (spec §7 catalog failure → retry).
+ * `retry` re-runs the static load after a failure.
  */
 export function useFlightData() {
   const flights = useFlightStore((state) => state.flights);
@@ -109,11 +119,10 @@ export function useFlightData() {
     if (!POLLING_ENABLED) return undefined;
 
     const poller = new FlightPoller({
-      getPlaybackTime: () => {
-        const { seekRequest } = useUiStore.getState();
-        return seekRequest?.past ? new Date(seekRequest.time) : null;
-      },
+      isPaused: isViewingPast,
       onData: (response) => {
+        // Asked for before a jump to the past.
+        if (isViewingPast()) return;
         flushSync(() => {
           setFlights(response.flights);
           setStatus({
@@ -123,6 +132,9 @@ export function useFlightData() {
             stale: response.stale,
           });
         });
+        // The clock had come back to the end of older traffic, so it goes on with the new.
+        const { seekRequest, seek } = useUiStore.getState();
+        if (seekRequest?.past) seek(Date.now());
       },
       onError: (error) => {
         console.error(error);

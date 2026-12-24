@@ -131,7 +131,7 @@ describe('useGlobe scene', () => {
   it('draws the leg being flown at the clock’s time', () => {
     const leg = (n: number, t: number) => ({
       id: `leg/${n}`, icao24: 'a', cs: `LEG${n}`, r: null, ty: null, al: null,
-      dep: { ap: null, t, conf: '' }, arr: { ap: null, t: t + 100, conf: '' }, km: 500, maxAltFt: 1, hours: [],
+      dep: { ap: null, t, conf: 'unknown' as const }, arr: { ap: null, t: t + 100, conf: 'unknown' as const }, km: 500, maxAltFt: 1, hours: [],
     });
     useCatalogStore.getState().setIndex([leg(1, START), leg(2, START + 200)], new Map(), new Map(), null);
     mount();

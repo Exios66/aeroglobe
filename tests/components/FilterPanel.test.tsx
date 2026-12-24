@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FilterPanel } from '../../src/components/filters/FilterPanel';
 import type { AirlineRow } from '../../src/services/staticData';
 import { useCatalogStore, useFilterStore, useFlightStore, useUiStore } from '../../src/store';
+import * as filterStore from '../../src/store/filterStore';
 import type { AircraftState } from '../../src/types/flight';
 
 function aircraft(icao24: string, callsign: string, partial: Partial<AircraftState> = {}): AircraftState {
@@ -25,7 +26,7 @@ describe('FilterPanel', () => {
     act(() => {
       useFlightStore.setState({ flights: new Map(), fleet: null, selectedFlightId: null });
       useCatalogStore.setState({ airlines: new Map() });
-      useUiStore.setState({ drawer: null });
+      useUiStore.setState({ drawer: null, playbackTime: null, timeWindow: null });
       useFilterStore.getState().resetFilters();
     });
   });
@@ -106,5 +107,47 @@ describe('FilterPanel', () => {
     render(<FilterPanel />);
     expect(screen.queryByRole('region', { name: 'Aircraft type' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Status' })).not.toBeInTheDocument();
+  });
+
+  it('counts nothing while it is closed, and is up to date when it opens', () => {
+    const { trafficView } = filterStore;
+    const counted = vi.fn();
+    const spy = vi.spyOn(filterStore, 'trafficView').mockImplementation((...args) => {
+      const view = trafficView(...args);
+      // Copied by descriptor: spreading the view would read the counts, and so work them out, right here.
+      const descriptors = Object.getOwnPropertyDescriptors(view);
+      const count = descriptors.counts.get;
+      if (!count) throw new Error('The counts are no longer worked out on demand.');
+      descriptors.counts.get = () => {
+        counted();
+        return count.call(view);
+      };
+      return Object.defineProperties({}, descriptors) as typeof view;
+    });
+    try {
+      useUiStore.setState({ drawer: null });
+      useFlightStore.getState().setFlights([aircraft('a1', 'UAL1')]);
+      render(<FilterPanel />);
+      act(() => useFlightStore.getState().setFlights([aircraft('a1', 'DAL2'), aircraft('a2', 'DAL3')]));
+      expect(counted).not.toHaveBeenCalled();
+      expect(screen.getByText('All 2 aircraft shown')).toBeInTheDocument();
+      act(() => useUiStore.setState({ drawer: 'filters' }));
+      expect(screen.getByRole('button', { name: /Delta/ })).toHaveTextContent(/2$/);
+      // The last numbers stay in place while the drawer slides away.
+      act(() => useUiStore.setState({ drawer: null }));
+      expect(screen.getByText('Delta Air Lines')).toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('says why few aircraft climb or descend once the clock is well past the recording', () => {
+    useFlightStore.getState().setFlights([aircraft('a1', 'DAL2')]);
+    const end = 1_700_000_000_000;
+    useUiStore.setState({ timeWindow: { start: end - 30_000, recordedEnd: end, end: end + 3_600_000 }, playbackTime: new Date(end + 60_000) });
+    render(<FilterPanel />);
+    expect(screen.queryByText(/level off/)).not.toBeInTheDocument();
+    act(() => useUiStore.setState({ playbackTime: new Date(end + 6 * 60_000) }));
+    expect(within(screen.getByRole('region', { name: 'Flight phase' })).getByText(/Projected aircraft level off/)).toBeInTheDocument();
   });
 });

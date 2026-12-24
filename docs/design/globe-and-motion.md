@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-22
 - **Status:** Shipped in December 2026.
-- **Builds on:** `2026-10-14-aeroglobe-historical-first-design.md`. The static data pipeline and file formats do not change.
+- **Builds on:** [historical-data.md](historical-data.md). The static data pipeline and file formats do not change.
 
 ## Why
 
@@ -61,7 +61,7 @@ On phones the rail becomes a bottom tab bar, and drawers and the flight card bec
 
 - Cubic Hermite curves through recorded points. Speed and heading are the reported values, interpolated, because whole-second timestamps make the curve's own speed unreliable over short gaps.
 - Bank from the curve's lateral acceleration: tan(bank) = v·ω / g, capped at 30°, meeting the reported turn at the last observation so that nothing jumps as the projection begins.
-- Past the last observation: a great circle, with turn rate decaying over 45 s and climb rate over 240 s, a 13,100 m ceiling, and descents that end at 450 m. The horizon is one hour. Aircraft already on an approach, or silent for more than 90 s, are not projected.
+- Past the last observation: a great circle, with turn rate decaying over 45 s and climb rate over 240 s, a 13,100 m ceiling, and descents that end at 450 m. The horizon is one hour. Aircraft already on an approach carry on along it for at most 90 s after their last report. Aircraft silent for more than 90 s are not projected.
 - Simulated hours share a sample at the exact hour, so one file takes over from another without a jump.
 - International Standard Atmosphere for Mach, Astronomical Almanac formulae for the Sun, horizon dip for sunset at altitude.
 

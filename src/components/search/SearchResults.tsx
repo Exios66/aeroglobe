@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../ui/Icon';
 
 export interface SearchOption {
   key: string;
-  kind: 'flight' | 'route' | 'airport' | 'filter' | 'hint';
+  kind: 'flight' | 'route' | 'airport' | 'filter' | 'hint' | 'day';
   title: string;
   detail?: string;
   /** Short text on the right: a route, a count. */
@@ -23,6 +23,7 @@ const ICONS: Record<SearchOption['kind'], IconName> = {
   airport: 'place',
   filter: 'filters',
   hint: 'search',
+  day: 'globe',
 };
 
 type SearchResultsProps = {
@@ -33,11 +34,13 @@ type SearchResultsProps = {
   active: number;
   /** Shown above the options when the query itself found nothing. */
   emptyMessage: string | null;
+  /** What to do about it. */
+  emptyHint: string | null;
   onHover: (index: number) => void;
 };
 
 /** The search listbox. Focus never enters it: the field keeps focus and points at the active option. */
-export function SearchResults({ id, shown, groups, active, emptyMessage, onHover }: SearchResultsProps) {
+export function SearchResults({ id, shown, groups, active, emptyMessage, emptyHint, onHover }: SearchResultsProps) {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (active >= 0) listRef.current?.querySelector(`[id="${id}-${active}"]`)?.scrollIntoView?.({ block: 'nearest' });
@@ -56,9 +59,7 @@ export function SearchResults({ id, shown, groups, active, emptyMessage, onHover
       {emptyMessage && (
         <div className="px-4 pb-2 pt-2.5">
           <p className="text-ink">{emptyMessage}</p>
-          <p className="mt-0.5 text-[0.8125rem] text-muted">
-            Search by callsign, operator, city, airport code, or a pair of airports.
-          </p>
+          {emptyHint && <p className="mt-0.5 text-[0.8125rem] text-muted">{emptyHint}</p>}
         </div>
       )}
       <div ref={listRef} id={id} role="listbox" aria-label="Search results">

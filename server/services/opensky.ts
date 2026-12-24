@@ -28,7 +28,6 @@ type OpenSkyResponse = {
 
 type FetchFlightsOptions = {
   bbox?: [number, number, number, number];
-  time?: number;
 };
 
 function mapOpenSkyState(row: OpenSkyStateArray): AircraftState | null {
@@ -64,7 +63,7 @@ function mapOpenSkyState(row: OpenSkyStateArray): AircraftState | null {
   };
 }
 
-function buildUrl({ bbox, time }: FetchFlightsOptions): string {
+function buildUrl({ bbox }: FetchFlightsOptions): string {
   const url = new URL('https://opensky-network.org/api/states/all');
   if (bbox) {
     const [lamin, lomin, lamax, lomax] = bbox;
@@ -74,41 +73,23 @@ function buildUrl({ bbox, time }: FetchFlightsOptions): string {
     url.searchParams.set('lomax', String(lomax));
   }
 
-  if (time) {
-    url.searchParams.set('time', String(time));
-  }
-
   return url.toString();
 }
 
-function getAuthHeader(): string | null {
-  const user = process.env.OPENSKY_USER;
-  const pass = process.env.OPENSKY_PASS;
-  if (!user || !pass) {
-    return null;
-  }
-
-  return `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
-}
+const REQUEST_TIMEOUT_MS = 10_000;
 
 /**
- * Fetches OpenSky states, returning usable aircraft with source 'opensky' and stale false.
- * bbox is [min latitude, min longitude, max latitude, max longitude] in degrees;
- * a nonzero time requests Unix seconds instead of the current feed.
- * Empty usable results and caught request, HTTP, or payload errors return sample aircraft
- * with source 'mock' and stale true; the requested bounds/time do not filter that fallback.
+ * Fetches OpenSky states without an account, returning usable aircraft with source 'opensky' and stale false.
+ * bbox is [min latitude, min longitude, max latitude, max longitude] in degrees.
+ * Only current traffic: OpenSky ignores a requested time without an account.
+ * Empty usable results and caught request, timeout, HTTP, or payload errors return sample aircraft
+ * with source 'mock' and stale true; the requested bounds do not filter that fallback.
  */
 export async function fetchLiveAircraftStates(
   options: FetchFlightsOptions = {},
 ): Promise<{ flights: AircraftState[]; source: 'opensky' | 'mock'; stale: boolean }> {
   try {
-    const headers: Record<string, string> = {};
-    const authHeader = getAuthHeader();
-    if (authHeader) {
-      headers.Authorization = authHeader;
-    }
-
-    const response = await fetch(buildUrl(options), { headers });
+    const response = await fetch(buildUrl(options), { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) {
       throw new Error(`OpenSky request failed with status ${response.status}`);
     }

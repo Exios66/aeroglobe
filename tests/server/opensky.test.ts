@@ -35,6 +35,15 @@ describe('fetchLiveAircraftStates', () => {
     vi.unstubAllGlobals();
   });
 
+  it('asks without an account, and gives up after a while', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchLiveAircraftStates();
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers).toBeUndefined();
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('falls back to mock when fetch rejects', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
     const result = await fetchLiveAircraftStates();
