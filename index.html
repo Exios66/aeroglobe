@@ -11,6 +11,7 @@
       name="description"
       content="Thousands of recorded flights on a 3D Earth, lit as it was at that moment. Follow an aircraft, see where day turns to night, and carry the traffic forward an hour with a physical motion model."
     />
+    <meta name="author" content="Jack J. Burleson" />
     <link rel="canonical" href="https://exios66.github.io/aeroglobe/" />
     <meta name="theme-color" content="#0b1130" />
     <meta property="og:type" content="website" />
@@ -21,7 +22,7 @@
     <meta property="og:image" content="https://exios66.github.io/aeroglobe/og.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="The Earth from space at dusk, covered in aircraft coloured by altitude." />
+    <meta property="og:image:alt" content="The Earth from space at dusk, covered in aircraft colored by altitude." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="AeroGlobe: air traffic on a globe lit by the real Sun" />
     <meta name="twitter:description" content="Thousands of recorded flights on a 3D Earth, lit as it was at that moment." />
@@ -66,6 +67,7 @@
       #boot svg { display: block; width: min(86vw, 46rem); height: auto; overflow: visible; transition: transform 0.9s cubic-bezier(0.5, 0, 0.9, 0.4); }
       #boot strong { margin-top: -1.5rem; font-size: 1.75rem; font-weight: 640; font-stretch: 118%; letter-spacing: -0.012em; line-height: 1.1; }
       #boot p { position: relative; margin: 0.75rem 0 0; width: 80vw; text-align: center; font: 0.8125rem/1.5 'B612', 'Segoe UI', system-ui, sans-serif; color: var(--boot-muted); }
+      #boot .what { margin-top: 0.5rem; font-size: 0.9375rem; color: var(--boot-ink); }
       #boot .slow { position: absolute; inset: 0; opacity: 0; }
       #boot .glow { opacity: 0.5; filter: blur(9px); }
       #boot .line, #boot .glow { stroke-dasharray: 1; stroke-dashoffset: 1; animation: boot-draw 9s cubic-bezier(0.05, 0.75, 0.2, 1) forwards; }
@@ -86,10 +88,10 @@
         #boot[data-done] svg { transform: none; }
       }
     </style>
-    <script type="module" crossorigin src="/aeroglobe/assets/index-cQyyaekL.js"></script>
+    <script type="module" crossorigin src="/aeroglobe/assets/index-CNm5aAzB.js"></script>
     <link rel="modulepreload" crossorigin href="/aeroglobe/assets/react-sgpRahvS.js">
     <link rel="modulepreload" crossorigin href="/aeroglobe/assets/vendor-DqllD8nI.js">
-    <link rel="stylesheet" crossorigin href="/aeroglobe/assets/index-BI6Dj_b0.css">
+    <link rel="stylesheet" crossorigin href="/aeroglobe/assets/index-BvXtLOrQ.css">
   </head>
   <body>
     <div id="boot" role="status">
@@ -109,12 +111,14 @@
         <path class="plane" d="M11 0c0-1.5-2.5-2.2-4.5-2.2H2.2L-4.5-10.5H-7.2L-3.4-2.2H-8L-10.2-5H-12L-10.8 0-12 5h1.8L-8 2.2h4.6L-7.2 10.5h2.7L2.2 2.2h4.3C8.5 2.2 11 1.5 11 0Z" fill="currentColor" />
       </svg>
       <strong>AeroGlobe</strong>
-      <p><span class="first">Loading the globe</span><span class="slow">Still loading. The 3D engine is about 4 MB, so slow connections need a moment.</span></p>
+      <p class="what">Air traffic on a 3D globe</p>
+      <p><span class="first">Loading the globe</span><span class="slow">Still loading. The globe needs about 4&nbsp;MB, so slow connections need a moment.</span></p>
     </div>
     <noscript>
       <style>#boot { display: none; }</style>
       <p style="margin: 20vh auto; max-width: 32rem; padding: 0 1.5rem; font: 1rem/1.6 system-ui, sans-serif; color: #a6b1d8">
         AeroGlobe draws a 3D globe in the browser, which needs JavaScript. Turn it on for this site and reload.
+        Or <a href="https://exios66.github.io/resume/projects/aeroglobe.html" style="color: #ecf0ff">read the case study</a> instead.
       </p>
     </noscript>
     <script>
