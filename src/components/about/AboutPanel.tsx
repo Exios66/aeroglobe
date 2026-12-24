@@ -14,8 +14,8 @@ const CASE_STUDY_URL = 'https://exios66.github.io/resume/projects/aeroglobe.html
 const SHORTCUTS: [keys: string[], does: string][] = [
   [['Space'], 'Play or pause'],
   [['/'], 'Search'],
-  [['Arrows'], 'Turn the globe, once clicked'],
-  [['+', '−'], 'Zoom, once clicked'],
+  [['Arrows'], 'Turn the globe'],
+  [['+', '−'], 'Zoom'],
   [['Esc'], 'Close a panel'],
   [['?'], 'This panel'],
 ];
@@ -137,6 +137,7 @@ export function AboutPanel() {
               </div>
             ))}
           </dl>
+          <p className="mt-2 text-muted">Arrows, + and − work once you click the globe or reach it with Tab.</p>
         </Group>
       )}
     </Drawer>
