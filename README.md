@@ -18,10 +18,10 @@ Pick an aircraft and fly behind it, or let a motion model carry the whole sky fo
 
 | | |
 | --- | --- |
-| **Data** | 12,476 real aircraft from the OpenSky Network, recorded on 8 November 2026 |
-| **Accuracy** | 31 seconds ahead, the projected position is within 78 m of the real one for half of the airborne aircraft, and within 540 m for 90%. That matches flying straight on. Where two reports already show a turn, the model is usually closer 7 seconds later: a median of 63 m against 104 m ([how it was measured](docs/evaluation.md)) |
+| **Data** | A full day of real traffic: 54,860 aircraft heard by adsb.lol on 22 December 2026 |
+| **Accuracy** | When the recording is cut off, half of the aircraft are within 143 m of their real position a minute later and within 1.5 km after 5 minutes. After an hour it is 105 km. That matches flying straight on ([how it was measured](docs/evaluation.md)) |
 | **Hosting** | Static files only: no server, database or API key |
-| **Tests** | 1,101 automated tests in 90 files, all passing on 24 December 2026 |
+| **Tests** | 1,113 automated tests in 91 files, all passing on 24 December 2026 |
 | **Built with** | TypeScript, React, CesiumJS, WebGL, Node.js, Vitest |
 
 This is a recording, not a live feed. Projected and simulated traffic is always labeled as such.
@@ -42,7 +42,7 @@ This is a recording, not a live feed. Projected and simulated traffic is always 
 
 ```mermaid
 flowchart LR
-  A["Position reports<br/>(OpenSky, adsb.lol, simulated)"] --> B["Data pipeline<br/>clean, simplify, segment"]
+  A["Position reports<br/>(adsb.lol, OpenSky, simulated)"] --> B["Data pipeline<br/>clean, simplify, segment"]
   B --> C[("Static JSON")]
   C --> D["Motion model<br/>every aircraft, any instant"]
   D --> E["Instanced WebGL<br/>inside CesiumJS"]
@@ -51,7 +51,7 @@ flowchart LR
 Three places to start reading:
 
 - [`src/sim/fleet.ts`](src/sim/fleet.ts) is the motion model. It works out where every aircraft is at any instant, following smooth curves between reports and dead reckoning after the last one.
-- [`scripts/evaluation.ts`](scripts/evaluation.ts) measures that model. It hides reports the model has not seen and compares it with two simple baselines.
+- [`scripts/evaluation.ts`](scripts/evaluation.ts) measures that model. It cuts a real day short, compares the projection with what happened next, and scores two simple baselines beside it.
 - [`pipeline/build.ts`](pipeline/build.ts) turns a day of raw reports into hourly files, and replaces the old ones only when every file is written.
 
 ## Find your way around
@@ -77,12 +77,12 @@ npm run dev              # http://localhost:5173
 
 ## Limits
 
-- The recording is about half a minute long. Accuracy beyond that has not been measured, although the app can project for an hour.
-- No full historical day is published yet. The pipeline can process one.
+- Projection is good for a few minutes. Up to an hour ahead it shows roughly where traffic is heading, not where an aircraft is.
+- Coverage depends on volunteers' receivers. It is best over North America and Europe. Over oceans, aircraft are drawn between the last report before the crossing and the first one after it, and are fainter there.
 - It has been checked in Chromium, not yet in Safari, Firefox or on a real phone.
 
 ## Data and license
 
-The code is under the [MIT License](LICENSE). The data keeps its own terms: flight data from [The OpenSky Network](https://opensky-network.org) is CC BY-NC 4.0, which rules out commercial use. Airport and airline names come from [OurAirports](https://ourairports.com) (public domain) and [OpenFlights](https://openflights.org) (ODbL) ([details](pipeline/inputs/SOURCES.md)), imagery from NASA Earth Observatory and Natural Earth ([details](public/textures/SOURCES.md)), and time zones and street tiles from © OpenStreetMap contributors (ODbL). Typefaces are B612 and Archivo (OFL). Not for navigation.
+The code is under the [MIT License](LICENSE). The data keeps its own terms: flight data is © [adsb.lol](https://adsb.lol) contributors under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/), and so are the files made from it. Airport and airline names come from [OurAirports](https://ourairports.com) (public domain) and [OpenFlights](https://openflights.org) (ODbL) ([details](pipeline/inputs/SOURCES.md)), imagery from NASA Earth Observatory and Natural Earth ([details](public/textures/SOURCES.md)), and time zones and street tiles from © OpenStreetMap contributors (ODbL). Typefaces are B612 and Archivo (OFL). Not for navigation.
 
 Built by [Jack J. Burleson](https://exios66.github.io/resume/). See the [case study](https://exios66.github.io/resume/projects/aeroglobe.html) for the story behind it, or the [changelog](CHANGELOG.md) for its history.

@@ -85,7 +85,7 @@ All files live under `data/` on the Pages site. `VITE_DATA_BASE_URL` can point e
 ### 5.1 `data/catalog.json`
 ```jsonc
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "generatedAt": "2026-10-14T03:12:00Z",
   "days": [
     {
@@ -104,51 +104,46 @@ All files live under `data/` on the Pages site. `VITE_DATA_BASE_URL` can point e
 ```
 
 ### 5.2 Hourly track chunk `tracks/<date>/<HH>.json`
-A columnar, integer-quantised, delta-encoded layout. It stays plain JSON so Pages' gzip applies and there is no custom decoder dependency.
+Version 2. Integers in columns, because neighbours in a column resemble each other and compress well. It stays plain JSON, so Pages' gzip applies. The code is in `shared/trackCodec.ts`.
 ```jsonc
 {
-  "v": 1,
+  "v": 2,
   "t0": 1760227200,                 // chunk start, unix seconds
-  "a": [                             // one entry per aircraft × flight segment in the hour (same id may repeat after a turnaround)
-    {
-      "id": "a1b2c3",                // icao24, lowercase hex
-      "cs": "UAL123",                // last callsign in hour or null
-      "r": "N12345",                 // registration or null
-      "ty": "B738",                  // ICAO type or null
-      "f": "2026-10-12/a1b2c3/1",    // flight id (see 5.3) or null when on ground and unsegmented
-      "p": [dt, lat, lon, alt, gs, trk,  dt, lat, lon, alt, gs, trk, …]
-    }
-  ]
+  // One value per entry: an aircraft on one flight, or on the ground
+  "id": ["a1b2c3", …],              // icao24, lowercase hex
+  "cs": ["UAL123", …],              // last callsign in the hour or null
+  "leg": [1, …],                    // number of the flight in the aircraft's day (5.3), 0 on the ground
+  "n": [42, …],                     // number of samples
+  // One value per sample, entry after entry
+  "p": [[dt, …], [lat, …], [lon, …], [alt, …], [gs, …], [trk, …]]
 }
 ```
-- `p` holds samples in groups of 6. The first group is absolute and later groups are deltas from the previous sample.
-  - `dt` is seconds since `t0` (first group) or since the previous sample.
-  - `lat`/`lon` are degrees × 1e4 (≈ 11 m).
+- The first sample of an entry is absolute. Later ones are differences:
+  - `dt` is seconds since `t0`, then since the previous sample.
+  - `lat`/`lon` are degrees × 1e4 (≈ 11 m), then the difference from where the reported speeds and headings lead.
   - `alt` is barometric feet ÷ 25, with `-1` meaning on ground.
   - `gs` is ground speed in knots.
   - `trk` is degrees, integer.
-- Each chunk overlaps the next by one sample per aircraft so interpolation is continuous across the hour boundary.
-- **Size budget: ≤ 2.0 MB gzipped per hourly chunk.**
-  - The pipeline resamples to ≥ 20 s spacing, then applies Ramer–Douglas–Peucker in 3D (horizontal tolerance starts at 150 m, vertical at 100 ft).
+- Registration and type are in the flights index.
+- Each chunk overlaps the next by one sample per aircraft so interpolation is continuous across the hour boundary. An aircraft out of range for the whole hour is there with the samples on either side.
+- **Size budget: ≤ 3.0 MB gzipped per hourly chunk.**
+  - The pipeline resamples to ≥ 20 s spacing, then applies Ramer–Douglas–Peucker in 3D (horizontal tolerance starts at 150 m, vertical at 100 ft). In the air it keeps a sample at least every 480 s.
   - If a chunk is over budget, it doubles the tolerance and retries (max 4 times). After that it drops aircraft below 1,000 ft on the ground, and finally fails the build.
 
 ### 5.3 Flights index `flights/<date>.json`
-Flights are segmented from traces in the pipeline. A new flight starts when on-ground → airborne, or after a data gap > 30 min with an altitude change > 5,000 ft.
+Flights are segmented from traces in the pipeline. A new flight starts when on-ground → airborne, or after a data gap > 30 min, unless its average speed over the gap is at least 60% of the speed it reported on either side. Then it flew on out of range, and it is one flight.
+
+Version 2 stores one column per field, with the aircraft's own fields once per aircraft (`shared/flightIndex.ts`). Decoded, a flight is:
 ```jsonc
 {
-  "v": 1,
-  "flights": [
-    {
-      "id": "2026-10-12/a1b2c3/1",
-      "icao24": "a1b2c3", "cs": "UAL123", "r": "N12345", "ty": "B738",
-      "al": "UAL",                         // airline ICAO from callsign prefix, if it is a known airline
-      "dep": { "ap": "KORD", "t": 1760230000, "conf": "ground" },   // conf: ground | inferred | unknown
-      "arr": { "ap": "KDEN", "t": 1760238000, "conf": "inferred" },
-      "km": 1430,
-      "maxAltFt": 37000,
-      "hours": [3, 4, 5]                   // track chunks that contain this flight
-    }
-  ]
+  "id": "2026-10-12/a1b2c3/1",
+  "icao24": "a1b2c3", "cs": "UAL123", "r": "N12345", "ty": "B738",
+  "al": "UAL",                         // airline ICAO from callsign prefix, if it is a known airline
+  "dep": { "ap": "KORD", "t": 1760230000, "conf": "ground" },   // conf: ground | inferred | unknown
+  "arr": { "ap": "KDEN", "t": 1760238000, "conf": "inferred" },
+  "km": 1430,
+  "maxAltFt": 37000,
+  "hours": [3, 4, 5]                   // track chunks that contain this flight
 }
 ```
 Airports are inferred as the nearest airport in `ref/airports.json` (OurAirports `large_airport`, or `medium_airport` with `scheduled_service=yes`) within 5 km of the first or last point below 3,000 ft AGL. Otherwise `ap` is null and `conf` is `"unknown"`.

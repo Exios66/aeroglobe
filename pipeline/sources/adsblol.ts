@@ -177,53 +177,75 @@ async function* walk(dir: string): AsyncGenerator<string> {
   }
 }
 
-/** Creates a source that downloads adsb.lol traces on iteration, using workDir for archive parts and extraction. */
-export function adsblolSource(workDir: string): TraceSource {
+/** Lists the archive parts of the release for a YYYY-MM-DD date. */
+async function findParts(date: string): Promise<ReleaseAsset[]> {
+  const repo = releaseRepo(date);
+  const releases = await listReleases(repo);
+  const tag = pickRelease(
+    releases.map((r) => r.tag_name),
+    date,
+  );
+  if (!tag) {
+    const capped = releases.length >= MAX_RELEASE_PAGES * 100;
+    throw new Error(
+      `No adsb.lol release for ${date}${capped ? ` (searched the newest ${releases.length} releases)` : ''}`,
+    );
+  }
+  const parts = selectTarParts(releases.find((r) => r.tag_name === tag)?.assets ?? []);
+  if (parts.length === 0) throw new Error(`Release ${tag} has no tar assets`);
+  return parts;
+}
+
+/** Downloads parts into workDir, reusing those already there with the right size. */
+async function downloadParts(parts: ReleaseAsset[], workDir: string): Promise<string[]> {
+  const partPaths: string[] = [];
+  for (const a of parts) {
+    const dest = join(workDir, a.name);
+    if (needsDownload(await fileSize(dest), a.size)) {
+      console.log(`downloading ${a.name} (${(a.size / 1e6).toFixed(0)} MB)`);
+      await download(a, dest);
+    } else {
+      console.log(`reusing ${a.name}`);
+    }
+    partPaths.push(dest);
+  }
+  return partPaths;
+}
+
+/** Finds the parts of one date's archive in a directory. Parts of two archives would join into nonsense. */
+async function localParts(date: string, dir: string): Promise<string[]> {
+  const prefix = `v${date.replaceAll('-', '.')}-`;
+  const parts = selectTarParts((await readdir(dir)).filter((name) => name.startsWith(prefix)).map((name) => ({ name })));
+  if (parts.length === 0) throw new Error(`${dir} has no ${prefix}*.tar files`);
+  if (new Set(parts.map(({ name }) => name.replace(/\.tar.*$/, ''))).size > 1) throw new Error(`${dir} has more than one archive for ${date}`);
+  return parts.map(({ name }) => join(dir, name));
+}
+
+/**
+ * Creates a source that reads adsb.lol traces on iteration, using workDir for downloaded archive parts and extraction.
+ * With archiveDir, the parts are read from there, without asking GitHub, and left in place.
+ */
+export function adsblolSource(workDir: string, archiveDir?: string): TraceSource {
   return {
     name: 'adsblol',
     attribution: '© adsb.lol contributors, ODbL',
     /**
      * Yields parsed trace_full_ files for a YYYY-MM-DD date without validating their schema.
-     * Reuses archive parts whose byte sizes match, recreates workDir/x, and deletes the
-     * parts after extraction; extracted files remain. Unreadable or unparseable traces
+     * Recreates workDir/x and deletes downloaded parts after extraction; extracted files remain. Unreadable or unparseable traces
      * are skipped. Rejects a missing release, missing tar assets, or no readable traces,
      * and propagates release lookup, download, extraction, and filesystem errors.
      */
     async *traces(date: string): AsyncGenerator<ReadsbTrace> {
-      const repo = releaseRepo(date);
-      const releases = await listReleases(repo);
-      const tag = pickRelease(
-        releases.map((r) => r.tag_name),
-        date,
-      );
-      if (!tag) {
-        const capped = releases.length >= MAX_RELEASE_PAGES * 100;
-        throw new Error(
-          `No adsb.lol release for ${date}${capped ? ` (searched the newest ${releases.length} releases)` : ''}`,
-        );
-      }
-      const parts = selectTarParts(releases.find((r) => r.tag_name === tag)?.assets ?? []);
-      if (parts.length === 0) throw new Error(`Release ${tag} has no tar assets`);
-
-      await mkdir(workDir, { recursive: true });
+      const local = archiveDir ? await localParts(date, archiveDir) : null;
+      const parts = local ? [] : await findParts(date);
       const extractDir = join(workDir, 'x');
       // Downloaded parts are reused across runs; extracted traces never are.
       await rm(extractDir, { recursive: true, force: true });
       await mkdir(extractDir, { recursive: true });
-      const partPaths: string[] = [];
-      for (const a of parts) {
-        const dest = join(workDir, a.name);
-        if (needsDownload(await fileSize(dest), a.size)) {
-          console.log(`downloading ${a.name} (${(a.size / 1e6).toFixed(0)} MB)`);
-          await download(a, dest);
-        } else {
-          console.log(`reusing ${a.name}`);
-        }
-        partPaths.push(dest);
-      }
+      const partPaths = local ?? await downloadParts(parts, workDir);
       console.log('extracting…');
       await extract(partPaths, extractDir);
-      await Promise.all(partPaths.map((p) => rm(p, { force: true })));
+      if (!local) await Promise.all(partPaths.map((p) => rm(p, { force: true })));
 
       let found = 0;
       let skipped = 0;
@@ -240,7 +262,7 @@ export function adsblolSource(workDir: string): TraceSource {
         yield trace;
       }
       if (skipped > 0) console.warn(`skipped ${skipped} unreadable trace files`);
-      if (found === 0) throw new Error(`No readable trace_full_* files extracted from ${tag}`);
+      if (found === 0) throw new Error(`No readable trace_full_* files in the archive of ${date}`);
     },
   };
 }

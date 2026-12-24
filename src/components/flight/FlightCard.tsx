@@ -216,7 +216,7 @@ function StateLine({ live: { state, sample, time, observed }, simulated }: { liv
   if (simulated) return <p className="mt-2 max-md:mt-0.5 text-muted">{`Simulated position at ${at(time)}`}</p>;
   const words = {
     observed: `Observed at ${at(time)}`,
-    between: `Between observations, ${at(time)}`,
+    between: `Estimated between two reports, ${at(time)}`,
     held: time > observed[1] ? `Last observed at ${at(observed[1])}` : `First observed at ${at(observed[0])}`,
   }[state as 'observed' | 'between' | 'held'];
   return (

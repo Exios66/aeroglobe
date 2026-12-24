@@ -1,78 +1,75 @@
 # How accurate is the projection?
 
-The public recording covers about half a minute, and the app carries aircraft onward from there. This test asks how far from the truth that puts them.
+Past the last report the app carries each aircraft onward for up to an hour. This test asks how far from the truth that puts them.
 
-**Result.** Projecting each airborne aircraft from its first report and comparing with its last, a median of 31 seconds later, the model was within **78 m for half of 9,824 aircraft and within 540 m for 90% of them**. Leaving aircraft where they were first seen would be off by a median of 6.1 km. Flying straight on at constant speed does as well over this gap (78 m and 522 m). The model gains where a turn was already visible: 63 m against 104 m, about 7 seconds ahead.
+**Result.** With the recording of 22 December 2026 cut at 16:00 UTC, half of the aircraft were within **143 m of their real position after a minute, 1.5 km after 5 minutes and 105 km after an hour**. Leaving them where they were last heard would be off by 12 km, 62 km and 769 km. Flying straight on at constant speed does as well as the model: its median is slightly lower in the first minutes and the same after that.
 
-This says nothing about the full hour the app can show. Accuracy beyond about 30 seconds has not been measured.
+So the projection is good for a few minutes. After that it shows roughly where traffic is heading, not where an aircraft is. Its turns, descents and approaches make the picture more plausible, but they do not make the position more accurate.
 
 ## Method
 
-For each aircraft, the last report is hidden. The app's own motion model gets only the earlier ones and is asked for the position at the hidden time. The error is the distance along the ground between the two. Two simple methods are scored on the same aircraft:
+The test uses the raw traces of a full day from [adsb.lol](https://adsb.lol), not the published files, which leave out reports on straight stretches.
 
-- **Held still:** the aircraft stays where it was last seen.
-- **Constant velocity:** it carries on along a great circle at its last reported speed and heading.
+At a chosen instant the recording is cut, as if it had stopped there. Every aircraft that was flying and had just been heard gets its reports up to that moment, thinned the way the pipeline thins them. The app's own motion model then says where it is 30 seconds to an hour later, and the error is the distance along the ground to where the raw reports put it. Two simple methods are scored on the same aircraft:
 
-Of the 12,476 aircraft, 1,506 have a single report, 774 were on the ground at the first one, and 372 had a gap outside 20 to 40 seconds. That leaves 9,824. Aircraft are left out on what was known at the start, never on what happened next.
+- **Straight on:** it carries on along a great circle at its last reported speed and heading.
+- **Held still:** it stays where it was last heard.
 
-Nothing in the model is fitted to data, so there is no training set. Intervals are 95% bootstrap intervals of the median, with 1,000 resamples and a fixed seed.
+The day is cut every two hours from 02:00 to 22:00 UTC. Midnight is left out, because the recording has only just begun. Each cut is a result of its own. The tables show 16:00 UTC, the hour the app opens on. Intervals are 95% bootstrap intervals of the median, with 1,000 resamples and a fixed seed.
 
-## From one report, about 31 seconds ahead
+## Results at 16:00 UTC
 
-| Airborne aircraft | n | Method | Median error (95% interval) | 90th percentile | Within 1 km |
-| --- | ---: | --- | ---: | ---: | ---: |
-| All | 9,824 | Model | 78 m (76 to 80) | 540 m | 94.6% |
-| | | Constant velocity | 78 m (76 to 80) | 522 m | 94.6% |
-| | | Held still | 6,064 m (6,005 to 6,131) | 7,775 m | 2.4% |
-| Below 3,000 m | 3,033 | Model | 102 m (96 to 108) | 971 m | 90.5% |
-| | | Constant velocity | 98 m (93 to 104) | 941 m | 90.8% |
-| 3,000 to 7,600 m | 1,744 | Model | 81 m (76 to 85) | 392 m | 95.5% |
-| | | Constant velocity | 82 m (77 to 85) | 393 m | 95.5% |
-| 7,600 m and above | 5,047 | Model | 72 m (71 to 74) | 263 m | 96.8% |
-| | | Constant velocity | 73 m (71 to 74) | 271 m | 96.6% |
-| Heading changed by 5° or more | 1,416 | Model | 521 m (471 to 557) | 1,569 m | 76.0% |
-| | | Constant velocity | 497 m (459 to 540) | 1,568 m | 76.1% |
+| Ahead | n | Model, median (95% interval) | Model, 90th percentile | Straight on, median | Held still, median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 30 s | 3,504 | 83 m (80 to 86) | 344 m | 79 m | 5.9 km |
+| 1 min | 3,414 | 143 m (137 to 150) | 1.2 km | 136 m | 11.8 km |
+| 5 min | 2,933 | 1.5 km (1.3 to 1.7) | 15.7 km | 1.4 km | 62 km |
+| 15 min | 2,420 | 12.3 km (11.2 to 13.1) | 68 km | 12.3 km | 188 km |
+| 30 min | 1,985 | 41 km (38 to 45) | 159 km | 41 km | 378 km |
+| 60 min | 1,328 | 105 km (98 to 115) | 342 km | 104 km | 769 km |
 
-A single report shows no turn and no climb, so here the model is almost the same thing as constant velocity. Of the 526 aircraft more than 1 km out, 340 (65%) had changed heading by 5° or more, which one report cannot show. The cause of the other 186 is not established. At cruise, the typical error is close to what whole-second timestamps alone produce.
+Aircraft at 7,600 m or higher when last heard are easier, because most are in cruise:
 
-## From two reports, about 7 seconds ahead
+| Ahead | n | Model, median (95% interval) | Model, 90th percentile | Straight on, median |
+| --- | ---: | ---: | ---: | ---: |
+| 1 min | 1,838 | 100 m (95 to 105) | 313 m | 98 m |
+| 5 min | 1,797 | 711 m (669 to 760) | 6.6 km | 691 m |
+| 60 min | 981 | 82 km (75 to 88) | 262 km | 81 km |
 
-Aircraft with exactly three reports allow a short test of the turn model. Where the two known reports showed a turn (510 aircraft), the model's median error was 63 m, against 104 m for constant velocity. It was closer for 376 of the 510. Over all 1,179 aircraft the two are nearly equal, at 158 m and 163 m.
+The other ten cuts agree. Their medians for all aircraft are 137 to 143 m after a minute, 1.4 to 2.0 km after 5 minutes and 98 to 117 km after an hour. In every cut the median of straight flight is 2 to 8% lower than the model's up to 5 minutes ahead, and within 3% of it after that.
 
-This comparison favors the turn model. The pipeline keeps a middle report only if it lies more than 75 m or 75 ft from a straight line between the first report and the last, and the last is the one hidden here. Most cases where flying straight on would have worked are therefore missing. The same selection explains why the 663 aircraft without a visible turn are off by a median of 228 m after 7 seconds, more than in the longer test: their tracks are the irregular ones.
+### Who is left out
+
+Of the 3,629 aircraft in the air at the cut, only those still flying and still heard can be scored:
+
+| Ahead | Scored | Had landed | Not heard | No longer shown |
+| --- | ---: | ---: | ---: | ---: |
+| 1 min | 3,414 | 22 | 163 | 30 |
+| 5 min | 2,933 | 102 | 351 | 243 |
+| 60 min | 1,328 | 973 | 1,250 | 78 |
+
+*No longer shown* are aircraft low enough to be on an approach. The model lands them and takes them off the globe, but these were still flying.
 
 ## What the test changed
 
-The first run showed that the model was *worse* than constant velocity in the tail: its 90th percentile was 1,197 m against 522 m. The cause was a rule that froze aircraft close to landing where they were last seen. They now carry on along their course for up to 90 seconds: down at their own rate of descent, on the standard 3° slope if their reports are too few or too close together to tell, or level if their reports show them level. The 90th percentile fell to 540 m.
-
-The slope is a standard figure and was not fitted. Even so, the rule was changed after looking at these aircraft, so the new figures are not an independent check of it.
-
-## Quality of the recording
-
-| Check | Count | What the app does |
-| --- | ---: | --- |
-| Aircraft | 12,476 | |
-| Position reports | 24,692 | |
-| Aircraft with a single report | 1,506 | Left out of this test. 989 had gone silent and are not shown; 328 were still flying and are projected |
-| Silent for more than 90 seconds at the end | 989 | Not shown at the end, and not projected |
-| Reported speed above 350 m/s | 29 reports | The speed is treated as missing |
-| Steps between reports that imply more than 350 m/s | 58 of 12,216 | Drawn as reported. The cause is not established |
+The model used to carry a turn on for several minutes, letting it fade with a time constant of 45 seconds. On these traces that was worse than ignoring the turn. The constant was set again on one group of aircraft, those whose address ends in 0 or 8, and shortened to 10 seconds. On that group it cut the 90th percentile after a minute from 1.6 to 1.4 km. All results on this page come from other aircraft, which had no part in the choice.
 
 ## Limits
 
-- One recording, on one day. The intervals describe chance in which aircraft were in it, not how another day would differ.
-- Times are whole seconds. At cruise that alone puts an aircraft about 70 m out in the median, so the cruise figure is close to the floor of the data.
-- A projected approach ends at altitude zero, not at the height of the airport, because the model knows no ground heights. Few aircraft touched down within the test, so landing itself is hardly tested.
+- One day, and mostly North America and Europe, where adsb.lol has the most receivers.
+- The figures describe flights that were still under way and in range. After an hour that is about a third of them.
+- An aircraft that flew all day is in several cuts, so the cuts are not independent of one another.
+- The sample is 96 of the archive's 256 folders. They are named by the last two digits of the aircraft's address, which say nothing about where or how it flies.
 - Only horizontal distance is measured.
 - Projected aircraft fade on a fixed schedule. The fade does not represent these errors.
-
-The next step is a full adsb.lol day, which would give the error at 1, 5, 15, 30 and 60 minutes.
+- Aircraft that cross an ocean out of range are drawn between the reports at either end. How far off that is has not been measured.
 
 ## Run it
 
+The traces are not in this repository. Each day is a [release of adsb.lol's archive](https://github.com/adsblol/globe_history_2026/releases), about 3.5 GB. Join its parts, unpack `traces/`, and point the script at it:
+
 ```bash
-npm run evaluate                                                              # the recording in public/data
-npm run evaluate -- --data https://exios66.github.io/aeroglobe/data/          # the published copy
+npm run evaluate -- --date 2026-12-22 --traces path/to/traces
 ```
 
-It takes a few seconds and prints every group. The full results, with the checksum of the recording, are in [`evaluation.json`](evaluation.json). The method is in [`scripts/evaluation.ts`](../scripts/evaluation.ts) and the statistics in [`scripts/statistics.ts`](../scripts/statistics.ts).
+The folders the turn was tuned on are skipped. The results behind this page are in [`evaluation.json`](evaluation.json), the method is in [`scripts/evaluation.ts`](../scripts/evaluation.ts) and the statistics are in [`scripts/statistics.ts`](../scripts/statistics.ts).

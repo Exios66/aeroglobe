@@ -1,9 +1,8 @@
 import { useFilterStore } from '../../src/store/filterStore';
-import { encodeSamples, type HourChunk } from '../../shared/trackCodec';
 import { clearStaticDataCache, fetchChunkStates } from '../../src/services/staticData';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildFlightDetail, dataBaseUrl, hourCounts, latestHour, loadLatestStates, selectHour, type AirportRow, type AirlineRow } from '../../src/services/staticData';
-import { staticDataFixtures, stubStaticDataFetch } from '../helpers/staticData';
+import { flightsFile, hourFile, staticDataFixtures, stubStaticDataFetch } from '../helpers/staticData';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -100,10 +99,10 @@ describe('loadLatestStates', () => {
   it('keeps decoded observed tracks and their meter-based altitudes', async () => {
     const fixtures = staticDataFixtures();
     const t = fixtures.chunk.t0;
-    fixtures.chunk.a[0].p = encodeSamples([
+    fixtures.chunk.a[0].points = [
       { t, lat: 40, lon: -74, altFt: 30000, gsKt: 400, trk: 90 },
       { t: t + 30, lat: 40.1, lon: -73.9, altFt: 35000, gsKt: 400, trk: 90 },
-    ], t);
+    ];
     stubStaticDataFetch(fixtures);
     const { states } = await loadLatestStates('/data/');
     expect(states[0].track).toHaveLength(2);
@@ -119,8 +118,8 @@ describe('loadLatestStates', () => {
     });
     const bodies: Record<string, unknown> = {
       '/data/catalog.json': catalog,
-      '/data/tracks/2026-10-12/00.json': chunk,
-      '/data/flights/2026-10-12.json': flights,
+      '/data/tracks/2026-10-12/00.json': hourFile(chunk),
+      '/data/flights/2026-10-12.json': flightsFile(flights),
       '/data/ref/airports.json': airports,
       '/data/ref/airlines.json': airlines,
     };
@@ -152,21 +151,21 @@ describe('loadLatestStates', () => {
     const t = chunk.t0;
     const at = (offset: number, lon: number, altFt: number | null) => ({ t: t + offset, lat: 40, lon, altFt, gsKt: 200, trk: 90 });
     const [first] = chunk.a;
-    (chunk as HourChunk).a = [
-      { ...first, f: null, cs: null, p: encodeSamples([at(600, -73, null), at(1200, -73, null)], t) },
-      { ...first, f: 'leg/1', cs: 'ONE', p: encodeSamples([at(0, -74, 9000), at(600, -73, 100)], t) },
-      { ...first, f: 'leg/2', cs: 'TWO', p: encodeSamples([at(1200, -73, 100), at(3000, -70, 9000)], t) },
+    chunk.a = [
+      { ...first, f: null, cs: null, points: [at(600, -73, null), at(1200, -73, null)] },
+      { ...first, f: '2026-10-12/abc123/1', cs: 'ONE', points: [at(0, -74, 9000), at(600, -73, 100)] },
+      { ...first, f: '2026-10-12/abc123/2', cs: 'TWO', points: [at(1200, -73, 100), at(3000, -70, 9000)] },
     ];
     const [record] = flights.flights;
     flights.flights = [
-      { ...record, id: 'leg/1', cs: 'ONE' },
-      { ...record, id: 'leg/2', cs: 'TWO' },
-      { ...record, id: 'leg/3', cs: 'THREE' },
+      { ...record, id: '2026-10-12/abc123/1', cs: 'ONE' },
+      { ...record, id: '2026-10-12/abc123/2', cs: 'TWO' },
+      { ...record, id: '2026-10-12/abc123/3', cs: 'THREE' },
     ];
     stubStaticDataFetch(fixtures);
     const { states } = await loadLatestStates('/data/');
     expect(states).toHaveLength(1);
-    expect(states[0]).toMatchObject({ callsign: 'TWO', onGround: false, detail: { recordId: 'leg/2' } });
+    expect(states[0]).toMatchObject({ callsign: 'TWO', onGround: false, detail: { recordId: '2026-10-12/abc123/2' } });
     expect(states[0].track?.map((point) => point.timestamp - t)).toEqual([0, 600, 1200, 3000]);
   });
 
@@ -177,27 +176,27 @@ describe('loadLatestStates', () => {
     const parked = (offset: number) => ({ t: t + offset, lat: 40, lon: -73, altFt: null, gsKt: 0, trk: 90 });
     const [entry] = chunk.a;
     // The pipeline names a parked aircraft by the leg it leaves on.
-    const standing = { ...entry, f: null, cs: 'NEXT', p: encodeSamples([parked(0), parked(3000)], t) };
-    (chunk as HourChunk).a = [standing, { ...standing, id: 'def456' }];
+    const standing = { ...entry, f: null, cs: 'NEXT', points: [parked(0), parked(3000)] };
+    chunk.a = [standing, { ...standing, id: 'def456' }];
     const [record] = flights.flights;
-    const leg = (icao24: string, id: string, cs: string, departed: number) => (
-      { ...record, icao24, id, cs, dep: { ...record.dep, t: t + departed } }
+    const leg = (icao24: string, n: number, cs: string, departed: number) => (
+      { ...record, icao24, id: `2026-10-12/${icao24}/${n}`, cs, dep: { ...record.dep, t: t + departed } }
     );
     flights.flights = [
-      leg('abc123', 'a/2', 'NEXT', 5000), leg('abc123', 'a/1', 'LAST', -7000), leg('abc123', 'a/0', 'FIRST', -20_000),
-      leg('def456', 'd/2', 'LATER', 9000), leg('def456', 'd/1', 'NEXT', 5000),
+      leg('abc123', 3, 'NEXT', 5000), leg('abc123', 2, 'LAST', -7000), leg('abc123', 1, 'FIRST', -20_000),
+      leg('def456', 2, 'LATER', 9000), leg('def456', 1, 'NEXT', 5000),
     ];
     stubStaticDataFetch(fixtures);
     const { states } = await loadLatestStates('/data/');
     expect(states.map(({ callsign, detail }) => [callsign, detail?.flightNumber, detail?.recordId])).toEqual([
-      ['LAST', 'LAST', 'a/1'], ['NEXT', 'NEXT', 'd/1'],
+      ['LAST', 'LAST', '2026-10-12/abc123/2'], ['NEXT', 'NEXT', '2026-10-12/def456/1'],
     ]);
   });
 
-  it('opens a simulated day on its busiest hour', () => {
+  it('opens a whole day on its busiest hour, and a snapshot on its latest', () => {
     const { catalog } = staticDataFixtures();
     const hours = [3, 40, 7].map((aircraft, h) => ({ h, file: `${h}.json`, bytes: 1, aircraft }));
-    expect(selectHour({ ...catalog.days[0], source: 'simulated', hours }, null)?.h).toBe(1);
+    for (const source of ['simulated', 'adsblol']) expect(selectHour({ ...catalog.days[0], source, hours }, null)?.h).toBe(1);
     expect(selectHour({ ...catalog.days[0], source: 'opensky', hours }, null)?.h).toBe(2);
   });
 
@@ -208,8 +207,8 @@ describe('loadLatestStates', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith('catalog.json')) return new Response(JSON.stringify(catalog), { status: 200 });
-        if (url.endsWith('tracks/2026-10-12/00.json')) return new Response(JSON.stringify(chunk), { status: 200 });
-        if (url.endsWith('flights/2026-10-12.json')) return new Response(JSON.stringify({ v: 1, flights: [] }), { status: 200 });
+        if (url.endsWith('tracks/2026-10-12/00.json')) return new Response(JSON.stringify(hourFile(chunk)), { status: 200 });
+        if (url.endsWith('flights/2026-10-12.json')) return new Response(JSON.stringify(flightsFile({ flights: [] })), { status: 200 });
         return new Response('nope', { status: 404 });
       }),
     );
@@ -236,15 +235,15 @@ describe('loadLatestStates', () => {
 
   it('refuses a catalog in a format it does not know', async () => {
     const fixtures = staticDataFixtures();
-    fixtures.catalog.schemaVersion = 2;
+    fixtures.catalog.schemaVersion = 1;
     stubStaticDataFetch(fixtures);
-    await expect(loadLatestStates('/data/')).rejects.toThrow('catalog.json has format version 2, but this page reads version 1');
+    await expect(loadLatestStates('/data/')).rejects.toThrow('catalog.json has format version 1, but this page reads version 2');
   });
 
   it('throws when the catalog has no days', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ schemaVersion: 1, generatedAt: '', days: [] }), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify({ schemaVersion: 2, generatedAt: '', days: [] }), { status: 200 })),
     );
     await expect(loadLatestStates('/data/')).rejects.toThrow(/no hours to load/);
   });
@@ -267,8 +266,8 @@ describe('loadLatestStates', () => {
       }
       if (url.endsWith('.json')) {
         const body = await (async () => {
-          if (url.endsWith('20.json')) return chunk;
-          if (url.endsWith('flights/2026-10-12.json')) return flights;
+          if (url.endsWith('20.json')) return hourFile(chunk);
+          if (url.endsWith('flights/2026-10-12.json')) return flightsFile(flights);
           if (url.endsWith('airports.json')) return airports;
           if (url.endsWith('airlines.json')) return airlines;
           return catalog;
@@ -370,13 +369,13 @@ describe('latestHour', () => {
 describe('snapshot altitude units', () => {
   it('renders cruise traffic and preserves ground altitude', async () => {
     const { chunk } = staticDataFixtures();
-    chunk.a[0].p = encodeSamples([{ t: chunk.t0, lat: 40, lon: -74, altFt: 35000, gsKt: 400, trk: 90 }], chunk.t0);
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json(chunk)));
+    chunk.a[0].points = [{ t: chunk.t0, lat: 40, lon: -74, altFt: 35000, gsKt: 400, trk: 90 }];
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(hourFile(chunk))));
     const states = await fetchChunkStates('/data/', 'hour.json');
     expect(states[0].baroAltitude).toBeCloseTo(10668, 1);
     useFilterStore.getState().resetFilters();
     expect(useFilterStore.getState().filteredFlights(new Map(states.map(s => [s.icao24, s])))).toHaveLength(1);
-    chunk.a[0].p = encodeSamples([{ t: chunk.t0, lat: 40, lon: -74, altFt: null, gsKt: 0, trk: 0 }], chunk.t0);
+    chunk.a[0].points = [{ t: chunk.t0, lat: 40, lon: -74, altFt: null, gsKt: 0, trk: 0 }];
     clearStaticDataCache();
     expect((await fetchChunkStates('/data/', 'hour.json'))[0]).toMatchObject({ baroAltitude: null, onGround: true });
   });

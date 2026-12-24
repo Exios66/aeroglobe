@@ -4,8 +4,8 @@ AeroGlobe has two halves that meet at a folder of static files. A Node pipeline 
 
 ```mermaid
 flowchart LR
-  A[OpenSky snapshot] --> P
-  B[adsb.lol daily archive] --> P
+  A[adsb.lol daily archive] --> P
+  B[OpenSky snapshot] --> P
   C[Simulated day] --> P
   P["pipeline/<br/>normalize, simplify,<br/>segment, chunk"] --> D[("static JSON<br/>catalog, tracks, flights")]
   D --> S["src/services<br/>load and decode"]
@@ -20,7 +20,7 @@ flowchart LR
 2. `pipeline/build.ts` simplifies each track, splits it into flights, and writes hourly files under a size limit. It builds the whole result in a separate folder and swaps it in only when every file is written.
 3. `data/catalog.json` lists the days and hours. The browser loads it first, and everything else follows from it.
 
-The stages and commands are in the [pipeline guide](../pipeline/README.md). The types both halves share are in [`shared/dataFormat.ts`](../shared/dataFormat.ts), and the compact track encoding is in [`shared/trackCodec.ts`](../shared/trackCodec.ts).
+The stages and commands are in the [pipeline guide](../pipeline/README.md). The types both halves share are in [`shared/dataFormat.ts`](../shared/dataFormat.ts), and the compact encodings are in [`shared/trackCodec.ts`](../shared/trackCodec.ts) and [`shared/flightIndex.ts`](../shared/flightIndex.ts).
 
 ## The path of a frame
 
@@ -36,13 +36,14 @@ Picking uses the same sizes that were drawn, so what looks clickable is clickabl
 | Part | Rule |
 | --- | --- |
 | Between reports | Cubic Hermite curves through the reported positions, each curve's direction set by the positions around it. Reported speed and heading are blended separately |
+| Out of range | Silent for over 10 minutes, but far enough on to have flown there: drawn along the way, fainter. Otherwise it leaves the globe 90 seconds after its last report and is back 90 seconds before the next one |
 | Bank angle | From the curve's sideways acceleration, up to 30° |
-| After the last report | A great circle. The turn rate fades over 45 seconds and the climb rate over 4 minutes |
+| After the last report | A great circle. The turn rate fades over 10 seconds and the climb rate over 4 minutes |
 | Limits | One hour and a ceiling of 13,100 m. A descent from higher up ends at 450 m |
 | Landing | Aircraft already low and not climbing carry on along their approach, and are shown for at most 90 seconds after their last report |
 | Not projected | Aircraft too slow to be flying, or silent for more than 90 seconds when the recording ends |
 
-Projected traffic fades with time. That fade is a fixed schedule, not a measured error. What has been measured, and over how long, is in the [evaluation](evaluation.md).
+Projected traffic fades with time. That fade is a fixed schedule, not a measured error. What has been measured is in the [evaluation](evaluation.md).
 
 ## Decisions
 
@@ -51,7 +52,7 @@ Projected traffic fades with time. That fade is a fixed schedule, not a measured
 | Recorded files instead of a live API | No server to run, pay for or keep alive, and every visitor sees the same thing | The traffic is not live |
 | Custom instanced WebGL instead of Cesium entities | One object per aircraft was too slow to animate more than 10,000 of them | It relies on undocumented Cesium classes, so the version is pinned |
 | Reported speed and heading instead of values taken from positions | Times are whole seconds, which makes a computed speed noisy over short gaps | A wrong report is drawn as reported |
-| Projection that is labeled everywhere | The recording is about half a minute long, and nothing would visibly move without it | The interface has to explain two kinds of motion |
+| Projection that is labeled everywhere | A recording ends while thousands of aircraft are in the air. Without it they would all stop | The interface has to explain two kinds of motion |
 | Bundled imagery, coastlines, time zones and fonts | The globe works without a map server or a key | A larger first download |
 
 ## Where things are

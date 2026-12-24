@@ -28,11 +28,14 @@ const TZ_TOPOLOGY = 'public/geo/timezones.topo.json';
  */
 const SNAPSHOT_SIMPLIFY = { minSpacingS: 10, horizM: 75, vertFt: 75 };
 
-/** Resolves a trace source by name (adsblol downloads into workDir), throwing for unknown names. */
-function pickSource(name: string, workDir: string): TraceSource {
+/** Largest compressed hour file. The busiest hour of the world fits in it with paths true to 300 m. */
+const MAX_HOUR_BYTES = 3_000_000;
+
+/** Resolves a trace source by name (adsblol downloads into workDir, or reads archiveDir), throwing for unknown names. */
+function pickSource(name: string, workDir: string, archiveDir?: string): TraceSource {
   if (name === 'fixtures') return fixtureSource;
   if (name === 'simulated') return simulatedSource;
-  if (name === 'adsblol') return adsblolSource(workDir);
+  if (name === 'adsblol') return adsblolSource(workDir, archiveDir);
   throw new Error(`source '${name}' not implemented yet`);
 }
 
@@ -57,7 +60,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
       outDir: values.out ?? 'public/data',
       now: new Date(),
       window: 3,
-      maxBytesGz: 2_000_000,
+      maxBytesGz: MAX_HOUR_BYTES,
       tzInput: 'pipeline/fixtures/timezones.geojson',
       refInputsDir: REF_INPUTS,
     });
@@ -72,7 +75,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
       outDir,
       now: new Date(),
       window: 3,
-      maxBytesGz: 2_000_000,
+      maxBytesGz: MAX_HOUR_BYTES,
       // Featured days are outside the rolling window, so the sample and the snapshots never evict each other.
       featured: true,
       selfContainedHours: true,
@@ -117,7 +120,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
       outDir,
       now: new Date(),
       window,
-      maxBytesGz: 2_000_000,
+      maxBytesGz: MAX_HOUR_BYTES,
       simplify: SNAPSHOT_SIMPLIFY,
       tzTopology: TZ_TOPOLOGY,
       refInputsDir: REF_INPUTS,
@@ -136,6 +139,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
         featured: { type: 'boolean', default: false },
         tz: { type: 'string' },
         'work-dir': { type: 'string' },
+        archive: { type: 'string' },
       },
     });
     if (!values.date || !/^\d{4}-\d{2}-\d{2}$/.test(values.date)) throw new Error('--date YYYY-MM-DD is required');
@@ -144,7 +148,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
     const window = Number(values.window ?? process.env.DATA_DAYS ?? 3);
     if (!Number.isInteger(window) || window < 1) throw new Error(`--window / DATA_DAYS must be an integer >= 1, got '${values.window ?? process.env.DATA_DAYS}'`);
     const workDir = values['work-dir'] ?? join(tmpdir(), `adsblol-${values.date}`);
-    const source = pickSource(values.source, workDir);
+    const source = pickSource(values.source, workDir, values.archive);
     if (source === fixtureSource && values.date !== FIXTURE_DATE) {
       throw new Error(`source 'fixtures' only supports ${FIXTURE_DATE}`);
     }
@@ -155,7 +159,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
         outDir: values.out,
         now: new Date(),
         window,
-        maxBytesGz: 2_000_000,
+        maxBytesGz: MAX_HOUR_BYTES,
         featured: values.featured,
         tzInput: values.tz,
         refInputsDir: REF_INPUTS,

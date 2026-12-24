@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "generatedAt": "2026-10-13T00:00:00.000Z",
   "days": [
     {
@@ -11,145 +11,145 @@
         {
           "h": 0,
           "file": "tracks/2026-10-12/00.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 1,
           "file": "tracks/2026-10-12/01.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 2,
           "file": "tracks/2026-10-12/02.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 3,
           "file": "tracks/2026-10-12/03.json",
-          "bytes": 269,
+          "bytes": 214,
           "aircraft": 1
         },
         {
           "h": 4,
           "file": "tracks/2026-10-12/04.json",
-          "bytes": 229,
+          "bytes": 172,
           "aircraft": 1
         },
         {
           "h": 5,
           "file": "tracks/2026-10-12/05.json",
-          "bytes": 233,
+          "bytes": 198,
           "aircraft": 1
         },
         {
           "h": 6,
           "file": "tracks/2026-10-12/06.json",
-          "bytes": 159,
+          "bytes": 137,
           "aircraft": 1
         },
         {
           "h": 7,
           "file": "tracks/2026-10-12/07.json",
-          "bytes": 184,
+          "bytes": 153,
           "aircraft": 1
         },
         {
           "h": 8,
           "file": "tracks/2026-10-12/08.json",
-          "bytes": 340,
+          "bytes": 260,
           "aircraft": 2
         },
         {
           "h": 9,
           "file": "tracks/2026-10-12/09.json",
-          "bytes": 452,
+          "bytes": 346,
           "aircraft": 2
         },
         {
           "h": 10,
           "file": "tracks/2026-10-12/10.json",
-          "bytes": 416,
+          "bytes": 331,
           "aircraft": 2
         },
         {
           "h": 11,
           "file": "tracks/2026-10-12/11.json",
-          "bytes": 478,
+          "bytes": 341,
           "aircraft": 3
         },
         {
           "h": 12,
           "file": "tracks/2026-10-12/12.json",
-          "bytes": 478,
+          "bytes": 336,
           "aircraft": 4
         },
         {
           "h": 13,
           "file": "tracks/2026-10-12/13.json",
-          "bytes": 208,
+          "bytes": 169,
           "aircraft": 2
         },
         {
           "h": 14,
           "file": "tracks/2026-10-12/14.json",
-          "bytes": 209,
+          "bytes": 189,
           "aircraft": 1
         },
         {
           "h": 15,
           "file": "tracks/2026-10-12/15.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 16,
           "file": "tracks/2026-10-12/16.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 17,
           "file": "tracks/2026-10-12/17.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 18,
           "file": "tracks/2026-10-12/18.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 19,
           "file": "tracks/2026-10-12/19.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 20,
           "file": "tracks/2026-10-12/20.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 21,
           "file": "tracks/2026-10-12/21.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 22,
           "file": "tracks/2026-10-12/22.json",
-          "bytes": 50,
+          "bytes": 73,
           "aircraft": 0
         },
         {
           "h": 23,
           "file": "tracks/2026-10-12/23.json",
-          "bytes": 223,
+          "bytes": 201,
           "aircraft": 1
         }
       ],

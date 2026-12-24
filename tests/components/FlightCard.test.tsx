@@ -75,6 +75,18 @@ describe('FlightCard', () => {
     expect(card).toHaveTextContent('AltitudeGround');
   });
 
+  it('marks the part of a crossing that no receiver heard', () => {
+    // Two hours at 240 m/s, about 20.4 degrees of longitude here.
+    const beyond = track.map((point) => ({ ...point, longitude: point.longitude + 1.7 + 20.4, timestamp: point.timestamp + 600 + 7200 }));
+    const whole = [...track, ...beyond].map((point) => ({ ...point, speed: 240, heading: 90 }));
+    show({ ...delta, track: whole }, DEP + 3600);
+    render(<FlightCard />);
+    const card = screen.getByRole('dialog');
+    expect(card).toHaveTextContent('Estimated between two reports, 11:00 UTC');
+    expect(card).toHaveTextContent('Altitude over timeRecordedOut of range');
+    expect(card).toHaveTextContent('35,000ft');
+  });
+
   it('says plainly what is unknown instead of showing placeholders', () => {
     show(delta, DEP + 300);
     render(<FlightCard />);

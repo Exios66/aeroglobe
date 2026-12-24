@@ -7,8 +7,9 @@
 import assert from 'node:assert/strict';
 import { access, readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
-import { decodeSamples, type HourChunk } from '../shared/trackCodec';
-import { latestDay, latestHour, type Catalog, type FlightRecord } from '../src/services/staticData';
+import { decodeFlights } from '../shared/flightIndex';
+import { decodeHour } from '../shared/trackCodec';
+import { latestDay, selectHour, type Catalog } from '../src/services/staticData';
 
 const MIN_SAMPLE_FLIGHTS = 1000;
 const FONTS = ['b612', 'archivo'];
@@ -81,10 +82,9 @@ for (const [file, object] of [['geo/countries-50m.json', 'countries'], ['geo/tim
 
 const catalog = await readJson<Catalog>('data/catalog.json');
 const day = latestDay(catalog);
-const hour = day && latestHour(day);
+const hour = day && selectHour(day, null);
 assert(hour, 'build has no aircraft hour');
-const chunk = await readJson<HourChunk>(join('data', hour.file));
-const tracks = chunk.a.map((entry) => decodeSamples(entry.p, chunk.t0));
+const tracks = decodeHour(await readJson(join('data', hour.file))).map(({ points }) => points);
 assert(tracks.some((points) => points.some((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))), 'build has no renderable aircraft');
 const observedTrails = tracks.filter((points) =>
   points.some((point) => point.t > points[0].t && (point.lat !== points[0].lat || point.lon !== points[0].lon))).length;
@@ -96,13 +96,13 @@ for (const catalogDay of catalog.days) {
 
 const sample = catalog.days.find((candidate) => candidate.source === 'simulated');
 assert(sample, 'build has no sample day');
-const { flights } = await readJson<{ flights: FlightRecord[] }>(join('data', sample.flightsFile));
+const flights = decodeFlights(await readJson(join('data', sample.flightsFile)));
 assert(flights.length >= MIN_SAMPLE_FLIGHTS, `sample day has ${flights.length} flights, expected at least ${MIN_SAMPLE_FLIGHTS}`);
 assert(sample.hours.every((entry) => entry.aircraft > 0), 'sample day has an hour with no aircraft');
 
 console.log([
   `Build in ${dirname(join(dist, 'index.html'))} verified at ${base}`,
-  `opens on ${day.date} (${day.source}) with ${chunk.a.length} aircraft entries and ${observedTrails} observed trails`,
+  `opens on ${day.date} (${day.source}) with ${tracks.length} aircraft entries and ${observedTrails} observed trails`,
   `sample day has ${flights.length} flights`,
   previews > 0 ? 'link preview image present' : 'no local link preview image named',
 ].join('; ') + '.');

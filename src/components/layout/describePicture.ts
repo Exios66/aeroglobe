@@ -5,6 +5,7 @@ import { formatClockWithZone, formatSpan } from '../timeline/clock';
 
 /** A picture older than this is a recording, whatever its source is called. */
 const LIVE_WITHIN_MS = 2 * 60_000;
+const HALF_HOUR_MS = 30 * 60_000;
 
 export type SourceKind = 'live' | 'recording' | 'simulated' | 'unknown';
 
@@ -56,15 +57,20 @@ export function describePicture({ source, stale, shown, total, loaded, time, ran
 } {
   const number = (value: number) => value.toLocaleString('en-GB');
   const count = shown === total ? `${number(total)} aircraft` : `${number(shown)} of ${number(total)} aircraft`;
-  const recorded = shown === total && total < loaded ? `${count} on the globe, of ${number(loaded)}` : `${count},`;
   const observed = range ? Math.min(range.recordedEnd, time ?? range.recordedEnd) : time;
   const when = observed === null ? '' : ` on ${formatDay(observed, clock)} at ${formatClockWithZone(observed, clock)}`;
+  const partial = shown === total && total < loaded;
+  // A file of a whole day holds everyone heard at any time in its hour.
+  const hourly = partial && range !== null && range.recordedEnd - range.start > HALF_HOUR_MS;
+  const recorded = hourly
+    ? `${count} on the globe, of ${number(loaded)} recorded by ${sourceName(source)} in the hour from ${formatClockWithZone(range.start, clock)} on ${formatDay(range.start, clock)}`
+    : `${partial ? `${count} on the globe, of ${number(loaded)}` : `${count},`} recorded by ${sourceName(source)}${when}`;
   const kind = sourceKind(source, stale, range?.recordedEnd ?? time, now);
   const { missingHours } = splitSource(source);
 
   const text = {
     live: `${count}, live from OpenSky`,
-    recording: `${recorded} recorded by ${sourceName(source)}${when}`,
+    recording: recorded,
     simulated: `${count} in a simulated sample day${when && `, ${when.slice(4)}`}`,
     unknown: `${count}, source not stated${when && `, ${when.slice(4)}`}`,
   }[kind];

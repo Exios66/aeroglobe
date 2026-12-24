@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { groundMach, horizonDipDegrees, standardAtmosphere } from '../../src/sim/atmosphere';
-import { Fleet, HIDDEN, PROJECTED, RECORDED, SILENCE_LIMIT_S } from '../../src/sim/fleet';
+import { Fleet, HIDDEN, PROJECTED, RECORDED } from '../../src/sim/fleet';
+import { SILENCE_LIMIT_S } from '../../src/sim/silence';
 import { advance, distanceM, fromNormal, headingDelta, toNormal } from '../../src/sim/geodesy';
 import { daylightAt, subsolarPoint, sunElevation } from '../../src/sim/solar';
 import { timeWindow } from '../../src/sim/timeWindow';
@@ -90,6 +91,48 @@ describe('Fleet, between observations', () => {
     expect([0, 60, 119, 121, 180, 240].map((time) => fleet.sample('a', time, OPTIONS)?.onGround)).toEqual([false, false, false, true, true, true]);
     expect(fleet.evaluate(60, OPTIONS).onGround[0]).toBe(0);
     expect(fleet.evaluate(180, OPTIONS).onGround[0]).toBe(1);
+  });
+
+  describe('across a silence of two hours', () => {
+    const AWAY = 7200;
+    const out = (altitudes: [number, number], flownS: number): FlightTrackPoint[] => {
+      const [first, second] = [0, flownS].map((s) => cruise(0, 50, 90, 230, [0, s || 1])[s ? 1 : 0]);
+      return [{ ...first, altitude: altitudes[0] }, { ...second, altitude: altitudes[1], timestamp: AWAY }];
+    };
+    const at = (track: FlightTrackPoint[], time: number) => new Fleet([flight('a', track)]).sample('a', time, OPTIONS);
+
+    it('flies an aircraft on, less firmly drawn, if it came out where its speed would have taken it', () => {
+      const track = out([11_000, 10_000], AWAY);
+      const middle = at(track, AWAY / 2)!;
+      expect(middle.source).toBe(RECORDED);
+      expect(distanceM([0, 50], [middle.longitude, middle.latitude])).toBeCloseTo((230 * AWAY) / 2, -3);
+      const fleet = new Fleet([flight('a', track)]);
+      expect(fleet.evaluate(60, OPTIONS).certainty[0]).toBe(1);
+      expect(fleet.evaluate(AWAY / 2, OPTIONS).certainty[0]).toBeLessThan(0.7);
+      expect(fleet.evaluate(AWAY - 60, OPTIONS).certainty[0]).toBe(1);
+    });
+
+    it.each([
+      ['came out too close to have flown all the time', [11_000, 10_000], 900],
+      ['landed out of range', [3000, 0], AWAY],
+      ['took off out of range', [0, 3000], AWAY],
+      ['appeared at another airport', [0, 0], AWAY],
+    ] as [string, [number, number], number][])('holds, then hides, an aircraft that %s', (_, altitudes, flownS) => {
+      const track = out(altitudes, flownS);
+      for (const [time, index] of [[SILENCE_LIMIT_S, 0], [AWAY - SILENCE_LIMIT_S, 1]]) {
+        const held = at(track, time)!;
+        expect(held.source).toBe(RECORDED);
+        expect(distanceM([held.longitude, held.latitude], [track[index].longitude, track[index].latitude])).toBeLessThan(1);
+        expect(held.onGround).toBe(altitudes[index] === 0);
+      }
+      expect(at(track, SILENCE_LIMIT_S + 1)?.source ?? HIDDEN).toBe(HIDDEN);
+      expect(at(track, AWAY - SILENCE_LIMIT_S - 1)?.source ?? HIDDEN).toBe(HIDDEN);
+    });
+
+    it('leaves a parked aircraft where it stands', () => {
+      const parked = at(out([0, 0], 2), AWAY / 2)!;
+      expect(parked).toMatchObject({ source: RECORDED, onGround: true, speedMs: 0 });
+    });
   });
 
   it('believes the report of an aircraft seen once', () => {
@@ -363,8 +406,8 @@ describe('Fleet, past the last observation', () => {
     track[1].heading = 70;
     track[2].heading = 90;
     const sample = new Fleet([flight('a', track)]).sample('a', 1_230, OPTIONS)!;
-    // 20 degrees in 15 s decays over 45 s: 60 degrees more, plus great-circle convergence.
-    expect(headingDelta(150, sample.headingDeg)).toBeLessThan(8);
+    // 20 degrees in 15 s decays over 10 s: 13 degrees more, and 2 as the meridians converge over 240 km.
+    expect(Math.abs(headingDelta(105.4, sample.headingDeg))).toBeLessThan(1);
     expect(Math.abs(sample.bankDeg)).toBeLessThan(0.1);
   });
 });

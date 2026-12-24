@@ -1,29 +1,23 @@
 import { vi } from 'vitest';
 import type { FlightRecord } from '../../shared/dataFormat';
-import { encodeSamples } from '../../shared/trackCodec';
+import { encodeFlights } from '../../shared/flightIndex';
+import { encodeHour, type HourEntry } from '../../shared/trackCodec';
 
 /** A one-hour catalog day holding one aircraft with a matching flights index entry. */
 export function staticDataFixtures() {
-  const t0 = 1760227200;
-  const chunk = {
-    v: 1,
+  const t0 = Date.parse('2026-10-12T00:00:00Z') / 1000;
+  const chunk: { t0: number; a: HourEntry[] } = {
     t0,
     a: [
       {
         id: 'abc123',
         cs: 'UAL1',
-        r: null,
-        ty: null,
         f: '2026-10-12/abc123/1',
-        p: encodeSamples(
-          [{ t: t0 + 60, lat: 40.6, lon: -73.7, altFt: 10000, gsKt: 220, trk: 80 }],
-          t0,
-        ),
+        points: [{ t: t0 + 60, lat: 40.6, lon: -73.7, altFt: 10000, gsKt: 220, trk: 80 }],
       },
     ],
   };
-  const flights: { v: number; flights: FlightRecord[] } = {
-    v: 1,
+  const flights: { flights: FlightRecord[] } = {
     flights: [
       {
         id: '2026-10-12/abc123/1',
@@ -46,7 +40,7 @@ export function staticDataFixtures() {
   ];
   const airlines = [['UAL', 'UA', 'United Airlines', 'UNITED']];
   const catalog = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt: '2026-10-12T00:00:00Z',
     days: [
       {
@@ -65,15 +59,21 @@ export function staticDataFixtures() {
   return { chunk, catalog, flights, airports, airlines };
 }
 
+type Fixtures = ReturnType<typeof staticDataFixtures>;
+
+/** The hour and the flights as the files hold them. A damaged index passes through as it is. */
+export const hourFile = ({ t0, a }: Fixtures['chunk']) => encodeHour(t0, a);
+export const flightsFile = (index: Fixtures['flights']) => (Array.isArray(index?.flights) ? encodeFlights('2026-10-12', index.flights) : index);
+
 /** Stubs fetch to answer the static catalog, chunk, flights, and reference paths. */
 export function stubStaticDataFetch(fixtures = staticDataFixtures()) {
   const { chunk, catalog, flights, airports, airlines } = fixtures;
   const bodies: Record<string, unknown> = {
     'catalog.json': catalog,
-    'flights/2026-10-12.json': flights,
+    'flights/2026-10-12.json': flightsFile(flights),
     'ref/airports.json': airports,
     'ref/airlines.json': airlines,
-    'tracks/2026-10-12/00.json': chunk,
+    'tracks/2026-10-12/00.json': hourFile(chunk),
   };
   return vi.stubGlobal(
     'fetch',

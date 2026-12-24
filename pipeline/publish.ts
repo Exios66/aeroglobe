@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { SCHEMA_VERSION } from '../shared/dataFormat';
 import type { Catalog } from './types';
 
 const run = promisify(execFile);
@@ -95,7 +96,7 @@ export async function checkDataDir(dir: string, opts: { maxHourBytesGz?: number 
     problems.push(`catalog.json missing or unreadable: ${e instanceof Error ? e.message : String(e)}`);
     return finish(0);
   }
-  if (catalog.schemaVersion !== 1) problems.push(`catalog.json schemaVersion is ${String(catalog.schemaVersion)}, expected 1`);
+  if (catalog.schemaVersion !== SCHEMA_VERSION) problems.push(`catalog.json schemaVersion is ${String(catalog.schemaVersion)}, expected ${SCHEMA_VERSION}`);
   const days = Array.isArray(catalog.days) ? catalog.days : [];
   if (!Array.isArray(catalog.days)) problems.push('catalog.json has no days array');
 

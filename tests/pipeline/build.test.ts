@@ -8,7 +8,8 @@ import { runCli } from '../../pipeline/cli';
 import { FIXTURE_DATE } from '../../pipeline/fixtures/generate';
 import { fixtureSource } from '../../pipeline/sources/fixtures';
 import { BudgetError } from '../../pipeline/chunk';
-import type { Catalog, FlightRecord } from '../../pipeline/types';
+import type { Catalog } from '../../pipeline/types';
+import { decodeFlights, type FlightIndex } from '../../shared/flightIndex';
 
 const GOLDEN = 'pipeline/fixtures/golden';
 
@@ -59,13 +60,13 @@ describe('buildDay', () => {
     }
   });
 
-  it('lists 24 hours and writes the 11 expected flights', async () => {
+  it('lists 24 hours and writes the 10 expected flights', async () => {
     expect(catalog.days).toHaveLength(1);
     expect(catalog.days[0].hours).toHaveLength(24);
     const raw = await readFile(join(tmp, 'flights', `${FIXTURE_DATE}.json`), 'utf8');
-    const { v, flights } = JSON.parse(raw) as { v: number; flights: FlightRecord[] };
-    expect(v).toBe(1);
-    expect(flights).toHaveLength(11);
+    const index = JSON.parse(raw) as FlightIndex;
+    expect(index.v).toBe(2);
+    expect(decodeFlights(index)).toHaveLength(10);
     expect(raw).not.toContain('nonicao');
     for (const f of await list(tmp)) {
       if (f.startsWith('tracks/')) expect(await readFile(join(tmp, f), 'utf8')).not.toContain('nonicao');

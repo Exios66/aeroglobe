@@ -235,7 +235,7 @@ export function layoutFleet(
     instances[out + 8] = state.headingDeg[slot] * RAD;
     instances[out + 9] = state.pitchDeg[slot] * RAD;
     instances[out + 10] = state.bankDeg[slot] * RAD;
-    instances[out + 11] = source[slot] === PROJECTED ? state.certainty[slot] : 1;
+    instances[out + 11] = state.certainty[slot];
     instances[out + 12] = (px * depths[slot]) / view.pixelsPerMetre;
     instances[out + 13] = px;
     instances[out + 14] = smoothstep(MESH_FROM_PX, MESH_FULL_PX, px);

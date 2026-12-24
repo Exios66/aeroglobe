@@ -1,9 +1,9 @@
 import { operatorName } from '../search/match';
 import type { AirlineRow, AirportRow } from '../services/staticData';
-import type { Flight } from '../types/flight';
+import type { Flight, FlightTrackPoint } from '../types/flight';
 import { flightAtTime } from '../utils/playback';
-import { SILENCE_LIMIT_S } from './fleet';
 import { DEG, distanceM, fromNormal, toNormal } from './geodesy';
+import { between, SILENCE_LIMIT_S } from './silence';
 import { daylightAt, subsolarPoint, type Daylight } from './solar';
 import { PROJECTION_HORIZON_S, type TimeWindow } from './timeWindow';
 
@@ -62,6 +62,14 @@ export function openingTime({ start, recordedEnd, end }: TimeWindow): number {
   return end > recordedEnd && end - recordedEnd >= Math.min(PROJECTION_HORIZON_S * 1000, recordedEnd - start) ? recordedEnd : start;
 }
 
+/** Whether a time falls in a silence that leaves open where the aircraft was. */
+function lostAt(track: FlightTrackPoint[], seconds: number): boolean {
+  const next = track.findIndex((point) => point.timestamp >= seconds);
+  if (next < 1) return false;
+  const [before, after] = [track[next - 1], track[next]];
+  return Math.min(seconds - before.timestamp, after.timestamp - seconds) > SILENCE_LIMIT_S && between(before, after) === 'unknown';
+}
+
 /** Aircraft in the air at a time, placed where they were then. Those silent too long to be on the globe are left out. */
 export function airborneAt(flights: Iterable<Flight>, timeMs: number): Flight[] {
   const seconds = timeMs / 1000;
@@ -71,6 +79,7 @@ export function airborneAt(flights: Iterable<Flight>, timeMs: number): Flight[] 
     const first = flight.track?.[0]?.timestamp ?? flight.lastContact;
     const last = flight.track?.[flight.track.length - 1]?.timestamp ?? flight.lastContact;
     if (first - seconds > SILENCE_LIMIT_S || seconds - last > SILENCE_LIMIT_S) continue;
+    if (lostAt(flight.track ?? [], seconds)) continue;
     const then = flightAtTime(flight, time);
     // The flag describes the last observation; before that, the altitude tells when it was down.
     const flying = seconds < last && (flight.track?.length ?? 0) > 1 ? (then.baroAltitude ?? 0) > 0 : !flight.onGround;

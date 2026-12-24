@@ -1,3 +1,4 @@
+import { KEEP_EVERY_S } from '../shared/gaps';
 import { headingDelta, normalizeDegrees } from '../src/sim/geodesy';
 import { haversineM, wrapLonDelta } from './geo';
 import type { SimplifyOptions, TrackPoint } from './types';
@@ -75,7 +76,8 @@ export function resamplePoints(points: TrackPoint[], opts: SimplifyOptions, anch
  * and vertical tolerance in feet. minSpacingS is the resampling interval in seconds;
  * error tolerances apply to the resampled points. Keeps the endpoints and both sides
  * of each resampled ground-state transition, returning original point objects in a new array.
- * Points that satisfy `anchor` are kept as well.
+ * Points that satisfy `anchor` are kept as well, and one at least every KEEP_EVERY_S, so that a longer
+ * space between two points shows a silence and not a straight flight.
  */
 export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, anchor?: Anchor): TrackPoint[] {
   const pts = resamplePoints(points, opts, anchor);
@@ -117,6 +119,11 @@ export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, ancho
     keep[worstIdx] = 1;
     if (worstIdx - lo > 1) stack.push([lo, worstIdx]);
     if (hi - worstIdx > 1) stack.push([worstIdx, hi]);
+  }
+  for (let i = 1, last = 0; i < n; i++) {
+    // An aircraft on the ground at both ends of a silence was parked, whether it said so or not.
+    if (keep[i]) last = i;
+    else if (!pts[i]!.ground && pts[i + 1]!.t - pts[last]!.t > KEEP_EVERY_S) keep[last = i] = 1;
   }
   return pts.filter((_, i) => keep[i]);
 }

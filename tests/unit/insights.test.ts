@@ -143,6 +143,21 @@ describe('busiestArea', () => {
   });
 });
 
+describe('airborneAt', () => {
+  it('leaves out an aircraft while a long silence hides where it was, and keeps one crossing an ocean', () => {
+    const seconds = NOW / 1000;
+    const across = (id: string, degrees: number) => flight({
+      icao24: id,
+      track: [-3600, 3600].map((offset) => ({
+        longitude: offset < 0 ? 0 : degrees, latitude: 0, altitude: 10_000, timestamp: seconds + offset, speed: 230, heading: 90,
+      })),
+    });
+    const both = [across('landed', 0.5), across('ocean', 14.9)];
+    expect(airborneAt(both, NOW).map(({ icao24 }) => icao24)).toEqual(['ocean']);
+    expect(airborneAt(both, NOW + 3_600_000 - 60_000)).toHaveLength(2);
+  });
+});
+
 describe('counts', () => {
   it('counts the North Atlantic by its bounds', () => {
     expect(northAtlanticCount([

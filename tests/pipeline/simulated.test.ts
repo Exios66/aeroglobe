@@ -9,7 +9,8 @@ import { simulateLeg, type Airport } from '../../pipeline/simulation/flight';
 import { FLEET, HUBS } from '../../pipeline/simulation/world';
 import { SIMULATED_DATE, simulatedSource, simulateDay, type SimulatedLeg } from '../../pipeline/sources/simulated';
 import type { Catalog, FlightRecord } from '../../pipeline/types';
-import { decodeSamples, type HourChunk } from '../../shared/trackCodec';
+import { decodeFlights } from '../../shared/flightIndex';
+import { decodeHour } from '../../shared/trackCodec';
 import { clearStaticDataCache, fetchChunkStates } from '../../src/services/staticData';
 import { Fleet, HIDDEN, PROJECTED, RECORDED } from '../../src/sim/fleet';
 import { distanceM, headingDelta } from '../../src/sim/geodesy';
@@ -28,7 +29,7 @@ beforeAll(async () => {
     date: SIMULATED_DATE, source: simulatedSource, outDir: dir, now: new Date('2026-10-13T00:00:00Z'),
     window: 1, maxBytesGz: 2_000_000, featured: true, selfContainedHours: true, refInputsDir: 'pipeline/inputs',
   });
-  flights = JSON.parse(await readFile(join(dir, `flights/${SIMULATED_DATE}.json`), 'utf8')).flights;
+  flights = decodeFlights(JSON.parse(await readFile(join(dir, `flights/${SIMULATED_DATE}.json`), 'utf8')));
 }, 180_000);
 
 afterAll(async () => {
@@ -187,8 +188,7 @@ describe('the simulated day in the pipeline', () => {
       expect(hour.bytes).toBeLessThan(200_000);
       const raw = await readFile(join(dir, hour.file), 'utf8');
       bytes += raw.length;
-      const chunk = JSON.parse(raw) as HourChunk;
-      expect(chunk.a.some((entry) => decodeSamples(entry.p, chunk.t0).length > 5)).toBe(true);
+      expect(decodeHour(JSON.parse(raw)).some(({ points }) => points.length > 5)).toBe(true);
     }
     expect(bytes).toBeLessThan(6_000_000);
   });

@@ -22,7 +22,7 @@ npm run build:check
 
 `build:check` confirms that every file the page names exists, that the data has aircraft that move, and that the fonts, imagery and link preview are in place. The same steps are set out in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
-`npm run evaluate` measures the motion model against the recording. The method and results are in the [evaluation](evaluation.md).
+`npm run evaluate` measures the motion model against a full day of raw traces, which it needs on disk. The method, results and command are in the [evaluation](evaluation.md).
 
 ## What a build contains
 
@@ -30,8 +30,9 @@ npm run build:check
 
 | `DATA_SOURCE` | Contents |
 | --- | --- |
-| `snapshot` (default) | A new OpenSky recording and the simulated day. If OpenSky cannot be reached, the previous recording stays |
-| `sample` | The simulated day, and the recording already in `public/data/` |
+| `recorded` (default) | The recording already in `public/data/` and the simulated day. If there is no recording, a new one from OpenSky |
+| `snapshot` | A new OpenSky recording of about a minute, and the simulated day. If OpenSky cannot be reached, the previous recording stays |
+| `sample` | The recording already in `public/data/`, if any, and the simulated day. Never asks OpenSky |
 | `fixtures` (default in CI) | The simulated day alone, always the same. **It removes any recording from `public/data/`** |
 
 In Windows PowerShell, set the variable first: `$env:DATA_SOURCE='sample'; npm run build`.
@@ -50,4 +51,4 @@ VITE_BASE=/aeroglobe/ npm run build:check
 # Commit the contents of dist/ to gh-pages.
 ```
 
-Git does not track the recording in `public/data/`. On a new clone, or after a `fixtures` build, first copy `data/` from the `gh-pages` branch to `public/data/`. Before publishing, check that `build:check` says the page opens on a day marked `(opensky)`, not `(simulated)`.
+Git does not track the recording in `public/data/`. On a new clone, or after a `fixtures` build, first copy `data/` from the `gh-pages` branch to `public/data/`. Before publishing, check that `build:check` says the page opens on a day marked `(adsblol)`, not `(simulated)`. To record another day, see the [pipeline guide](../pipeline/README.md#a-full-historical-day).

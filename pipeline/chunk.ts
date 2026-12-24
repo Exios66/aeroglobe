@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
-import type { ChunkEntry, HourChunk, SamplePoint } from '../shared/trackCodec';
-import { encodeSamples } from '../shared/trackCodec';
+import { encodeHour, type SamplePoint } from '../shared/trackCodec';
+import { SILENT_S } from '../shared/gaps';
 import type { SegmentedTrack } from './segment';
 import { simplifyTrack } from './simplify';
 import type { SimplifyOptions, TrackPoint } from './types';
@@ -28,8 +28,6 @@ const MULTIPLIERS = [1, 2, 4, 8, 16];
 interface RawEntry {
   id: string;
   cs: string | null;
-  r: string | null;
-  ty: string | null;
   f: string | null;
   points: TrackPoint[];
 }
@@ -45,7 +43,8 @@ const toSample = (p: TrackPoint): SamplePoint => ({
 
 /**
  * One entry per run of equal flightOf that has points in [t0, t0+3600), where t0 is Unix
- * seconds, plus one overlap sample per side when available within that run. A selfContained hour
+ * seconds, plus one overlap sample per side when available within that run. A flight that was out of range
+ * for the whole hour, as over an ocean, has only those two. A selfContained hour
  * has no overlap, but includes the instant it ends.
  */
 function sliceEntries(tracks: SegmentedTrack[], t0: number, selfContained: boolean): RawEntry[] {
@@ -60,7 +59,11 @@ function sliceEntries(tracks: SegmentedTrack[], t0: number, selfContained: boole
       let first = -1;
       let last = -1;
       for (let i = a; i < b; i++) {
-        if (pts[i].t > t1 || (pts[i].t === t1 && !selfContained)) break;
+        if (pts[i].t > t1 || (pts[i].t === t1 && !selfContained)) {
+          const passing = !selfContained && first < 0 && i > a && flightOf[a] >= 0 && pts[i].t - pts[i - 1].t > SILENT_S;
+          if (passing) [first, last] = [i, i - 1];
+          break;
+        }
         if (pts[i].t < t0) continue;
         if (first < 0) first = i;
         last = i;
@@ -78,8 +81,6 @@ function sliceEntries(tracks: SegmentedTrack[], t0: number, selfContained: boole
         out.push({
           id: track.id,
           cs,
-          r: track.reg,
-          ty: track.type,
           f: flightOf[a] < 0 ? null : flights[flightOf[a]].id,
           points: pts.slice(lo, hi + 1),
         });
@@ -92,18 +93,11 @@ function sliceEntries(tracks: SegmentedTrack[], t0: number, selfContained: boole
   return out;
 }
 
-/** Serializes an uncompressed version-1 hour chunk with simplified samples encoded relative to t0 in Unix seconds. */
+/** Serializes an uncompressed hour chunk with simplified samples encoded relative to t0 in Unix seconds. */
 function serialise(entries: RawEntry[], t0: number, opts: SimplifyOptions): string {
-  const a: ChunkEntry[] = entries.map((e) => ({
-    id: e.id,
-    cs: e.cs,
-    r: e.r,
-    ty: e.ty,
-    f: e.f,
-    p: encodeSamples(simplifyTrack(e.points, opts).map(toSample), t0),
-  }));
-  const chunk: HourChunk = { v: 1, t0, a };
-  return JSON.stringify(chunk);
+  return JSON.stringify(encodeHour(t0, entries.map(({ id, cs, f, points }) => ({
+    id, cs, f, points: simplifyTrack(points, opts).map(toSample),
+  }))));
 }
 
 /**

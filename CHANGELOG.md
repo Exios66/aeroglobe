@@ -6,10 +6,18 @@ Notable changes to AeroGlobe. The format follows [Keep a Changelog](https://keep
 
 ### Added
 
+- **A full day of real traffic**: 24 hours of 22 December 2026 from adsb.lol replace half a minute from OpenSky. Any hour can be opened, and it plays from one into the next.
+- Aircraft that cross an ocean out of range stay on the globe, fainter, on the way between their reports. Their path and altitude are dashed there. One that must have landed out of range leaves the globe in between.
+- `npm run data:build -- --archive <folder>` builds a day from files already downloaded.
 - Sharp ground up close: near the ground, the satellite style shows Landsat land at 30 m per pixel instead of 500 m, so rivers, fields and city blocks can be made out. It is from 1999 and is matched to the colors of the wider picture, and its water comes from that picture, which hides the seams between strips. Landsat's infrared picture and a NASA map of water tell the two apart.
 
 ### Changed
 
+- **Accuracy is measured up to an hour ahead** on the raw traces of a full day, instead of 31 seconds ahead ([evaluation](docs/evaluation.md)). `npm run evaluate` now needs those traces.
+- A projected turn fades over 10 seconds instead of 45, which the evaluation showed to be closer to what aircraft do.
+- The data format is version 2: hour files are about a quarter smaller at the same accuracy, and the flight index is half the size. Data made by an earlier version must be built again.
+- An hour file may be up to 3 MB compressed.
+- `npm run build` keeps the recording in `public/data/` unless `DATA_SOURCE=snapshot` asks for a new one.
 - City lights are dimmer over a continent, so the aircraft above them stand out.
 - The license names Jack J. Burleson.
 

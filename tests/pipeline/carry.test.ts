@@ -26,7 +26,7 @@ async function dataDir(dir: string, days: { date: string; source: string; featur
     await put(join(dir, day.hours[0].file), `tracks of ${day.date}`);
   }
   const catalog: Catalog = {
-    schemaVersion: 1, generatedAt: '2026-01-01T00:00:00Z', days: built,
+    schemaVersion: 2, generatedAt: '2026-01-01T00:00:00Z', days: built,
     airportsFile: 'ref/airports.json', airlinesFile: 'ref/airlines.json', timezonesFile: 'ref/timezones.topo.json',
   };
   await put(join(dir, 'catalog.json'), JSON.stringify(catalog));
@@ -45,7 +45,7 @@ describe('carryDay', () => {
       { date: '2026-11-08', source: 'opensky' },
       { date: '2026-12-01', source: 'fixtures' },
     ]);
-    expect(await carryDay(from(), into(), 'opensky')).toBe('2026-11-08');
+    expect(await carryDay(from(), into(), ['opensky'])).toBe('2026-11-08');
     const { days } = await catalogOf(into());
     expect(days.map((day) => [day.date, day.source, day.attribution])).toEqual([
       ['2026-11-08', 'opensky', 'by opensky'],
@@ -67,7 +67,7 @@ describe('carryDay', () => {
   ])('changes nothing when %s', async (_reason, prepare) => {
     await prepare();
     const before = await catalogOf(into());
-    expect(await carryDay(from(), into(), 'opensky')).toBeNull();
+    expect(await carryDay(from(), into(), ['opensky'])).toBeNull();
     expect(await catalogOf(into())).toEqual(before);
   });
 });

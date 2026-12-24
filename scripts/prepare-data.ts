@@ -1,9 +1,10 @@
 /**
- * Fills `public/data/` before a build. DATA_SOURCE chooses what goes in:
+ * Fills `public/data/` before a build. DATA_SOURCE chooses what goes in,
+ * besides the simulated sample day:
  *
- * - `snapshot` (default): the simulated sample day, and a fresh OpenSky snapshot. If OpenSky cannot be
- *   reached, the last real snapshot already in `public/data/` is kept.
- * - `sample`: rebuilds the sample day and keeps that snapshot, without asking OpenSky.
+ * - `recorded` (default): the newest recording already in `public/data/`, or a fresh OpenSky snapshot if there is none.
+ * - `snapshot`: a fresh OpenSky snapshot. If OpenSky cannot be reached, that recording is kept.
+ * - `sample`: that recording, without asking OpenSky.
  * - `fixtures` (default in CI): the simulated sample day alone. Needs no network and always gives the same files.
  */
 import { execFileSync } from 'node:child_process';
@@ -11,13 +12,15 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { carryDay, replaceDir } from '../pipeline/carry';
-import { decodeSamples, type HourChunk } from '../shared/trackCodec';
-import { latestDay, latestHour, type Catalog } from '../src/services/staticData';
+import { decodeHour } from '../shared/trackCodec';
+import { latestDay, selectHour, type Catalog } from '../src/services/staticData';
 
 const OUT = 'public/data';
-const SOURCES = ['snapshot', 'sample', 'fixtures'];
+const SOURCES = ['recorded', 'snapshot', 'sample', 'fixtures'];
+/** Recordings of real flights, as opposed to the sample day. */
+const RECORDINGS = ['adsblol', 'opensky'];
 
-const source = process.env.DATA_SOURCE ?? (process.env.CI ? 'fixtures' : 'snapshot');
+const source = process.env.DATA_SOURCE ?? (process.env.CI ? 'fixtures' : 'recorded');
 if (!SOURCES.includes(source)) throw new Error(`DATA_SOURCE must be one of ${SOURCES.join(', ')}`);
 
 function run(command: string, out: string, timeoutS: number, args: string[] = []) {
@@ -30,16 +33,15 @@ function run(command: string, out: string, timeoutS: number, args: string[] = []
 async function requireTracks(dir: string): Promise<string> {
   const catalog: Catalog = JSON.parse(await readFile(join(dir, 'catalog.json'), 'utf8'));
   const day = latestDay(catalog);
-  const hour = day && latestHour(day);
+  const hour = day && selectHour(day, null);
   if (!day || !hour?.aircraft) throw new Error('data contains no aircraft');
-  const chunk: HourChunk = JSON.parse(await readFile(join(dir, hour.file), 'utf8'));
-  const tracks = chunk.a.filter((entry) => {
-    const points = decodeSamples(entry.p, chunk.t0);
+  const entries = decodeHour(JSON.parse(await readFile(join(dir, hour.file), 'utf8')));
+  const tracks = entries.filter(({ points }) => {
     const first = points[0];
     return first && points.some((point) => point.t > first.t && (point.lat !== first.lat || point.lon !== first.lon));
   }).length;
   if (tracks === 0) throw new Error('data contains no observed flight trails');
-  return `Prepared ${day.date} (${day.source}): ${chunk.a.length} aircraft entries, including ${tracks} observed trails.`;
+  return `Prepared ${day.date} (${day.source}): ${entries.length} aircraft entries, including ${tracks} observed trails.`;
 }
 
 const staging = await mkdtemp(join(tmpdir(), 'aeroglobe-build-'));
@@ -48,21 +50,24 @@ const fresh = join(staging, 'snapshot');
 
 try {
   run('simulate', data, 300);
-  let snapshot: string | null = null;
-  if (source === 'snapshot') {
+  const keep = async () => {
+    const kept = await carryDay(OUT, data, RECORDINGS);
+    if (kept) console.log(`Kept the recording of ${kept}.`);
+    return kept;
+  };
+  let recording = source === 'recorded' || source === 'sample' ? await keep() : null;
+  if (!recording && (source === 'recorded' || source === 'snapshot')) {
     try {
       // Four looks over a minute show how fast each aircraft is turning and climbing.
       run('snapshot', fresh, 90, ['--count', '4', '--interval', '20', '--budget', '62']);
       await requireTracks(fresh);
-      snapshot = await carryDay(fresh, data, 'opensky');
+      recording = await carryDay(fresh, data, ['opensky']);
     } catch (error) {
       console.warn('No new OpenSky snapshot:', error instanceof Error ? error.message : error);
     }
   }
-  if (source !== 'fixtures' && !snapshot) {
-    snapshot = await carryDay(OUT, data, 'opensky');
-    console.log(snapshot ? `Kept the OpenSky snapshot of ${snapshot}.` : 'No OpenSky snapshot; the sample day stands alone.');
-  }
+  if (!recording && source === 'snapshot') recording = await keep();
+  if (!recording) console.log('No recording; the sample day stands alone.');
   console.log(await requireTracks(data));
   await replaceDir(data, OUT);
 } finally {

@@ -1,6 +1,7 @@
 import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { encodeFlights } from '../shared/flightIndex';
 import { AirportIndex } from './airportIndex';
 import { buildHour } from './chunk';
 import { mergeCatalog } from './catalog';
@@ -10,7 +11,7 @@ import { segmentFlights, type SegmentedTrack } from './segment';
 import { markHours, onTheHour, simplifyTrack } from './simplify';
 import type { TraceSource } from './sources/types';
 import { buildTimezones } from './timezones';
-import { DEFAULT_SIMPLIFY, type Catalog, type CatalogDay, type FlightRecord, type SimplifyOptions } from './types';
+import { DEFAULT_SIMPLIFY, type Catalog, type CatalogDay, type SimplifyOptions } from './types';
 
 export interface BuildOptions {
   date: string;
@@ -107,11 +108,9 @@ export async function buildDay(o: BuildOptions): Promise<Catalog> {
     hours.push({ h, file, bytes: built.bytesGz, aircraft: built.aircraft });
   }
 
-  const flights: FlightRecord[] = segmented
-    .flatMap((s) => s.flights)
-    .sort((a, b) => a.dep.t - b.dep.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const flights = segmented.flatMap((s) => s.flights);
   const flightsFile = `flights/${o.date}.json`;
-  pending.push([flightsFile, JSON.stringify({ v: 1, flights })]);
+  pending.push([flightsFile, JSON.stringify(encodeFlights(o.date, flights))]);
 
   const day: CatalogDay = {
     date: o.date,

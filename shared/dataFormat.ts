@@ -4,7 +4,7 @@
  */
 
 /** Raised whenever a change would make an older page misread the files. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** One end of a recorded flight: the nearest airport, when there was one, and how sure that is. */
 export interface AirportEnd {

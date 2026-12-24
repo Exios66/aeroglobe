@@ -9,7 +9,7 @@ import { normalizeTrace } from '../../pipeline/normalize';
 import { buildAirlines, buildAirports } from '../../pipeline/ref';
 import { segmentFlights, type SegmentedTrack } from '../../pipeline/segment';
 import { DEFAULT_SIMPLIFY, type FlightRecord, type SimplifyOptions, type TrackPoint } from '../../pipeline/types';
-import { decodeSamples, type HourChunk } from '../../shared/trackCodec';
+import { decodeHour } from '../../shared/trackCodec';
 
 const fx = generateFixtures();
 const read = (f: string) => readFileSync(new URL(`../../pipeline/inputs/${f}`, import.meta.url), 'utf8');
@@ -56,9 +56,14 @@ function noisy(id: string, ground: boolean, seed: number): SegmentedTrack {
   return {
     track: { id, reg: null, type: null, category: null, points },
     flightOf: new Int32Array(points.length).fill(ground ? -1 : 0),
-    flights: ground ? [] : [{ id: `${id}/1` } as FlightRecord],
+    flights: ground ? [] : [{ id: `${FIXTURE_DATE}/${id}/1` } as FlightRecord],
   };
 }
+
+const hourOf = (json: string) => {
+  const chunk = JSON.parse(json);
+  return { t0: chunk.t0 as number, a: decodeHour(chunk) };
+};
 
 const opts = { simplify: DEFAULT_SIMPLIFY, maxBytesGz: BIG };
 
@@ -71,7 +76,7 @@ describe('buildHour', () => {
       cs: i < 120 ? 'INHOUR1' : 'LATER2',
     }));
     const input: SegmentedTrack = { ...t, track: { ...t.track, points }, flightOf: new Int32Array(points.length).fill(0) };
-    const chunk = JSON.parse(buildHour([input], DAY0, 0, opts).json) as HourChunk;
+    const chunk = hourOf(buildHour([input], DAY0, 0, opts).json);
     expect(chunk.a[0].cs).toBe('INHOUR1');
   });
 
@@ -84,18 +89,18 @@ describe('buildHour', () => {
 
   it('counts unique aircraft across ground and airborne entries', () => {
     const result = buildHour([seg('turnaround')], DAY0, 9, opts);
-    expect((JSON.parse(result.json) as HourChunk).a).toHaveLength(3);
+    expect((hourOf(result.json)).a).toHaveLength(3);
     expect(result.aircraft).toBe(1);
   });
 
   it('does not overlap ground and flight runs and preserves their metadata', () => {
     const segmented = seg('turnaround');
-    const chunk = JSON.parse(buildHour([segmented], DAY0, 9, opts).json) as HourChunk;
+    const chunk = hourOf(buildHour([segmented], DAY0, 9, opts).json);
     for (const entry of chunk.a) {
-      expect(entry).toMatchObject({ id: segmented.track.id, r: segmented.track.reg, ty: segmented.track.type });
+      expect(entry).toMatchObject({ id: segmented.track.id });
       const runIndex = entry.f === null ? -1 : segmented.flights.findIndex((f) => f.id === entry.f);
       const run = segmented.track.points.filter((_, i) => segmented.flightOf[i] === runIndex);
-      const decoded = decodeSamples(entry.p, chunk.t0);
+      const decoded = entry.points;
       expect(decoded[0].t).toBeGreaterThanOrEqual(run[0].t);
       expect(decoded[decoded.length - 1].t).toBeLessThanOrEqual(run[run.length - 1].t);
       expect(decoded.every((p) => (p.altFt === null) === (entry.f === null))).toBe(true);
@@ -106,10 +111,20 @@ describe('buildHour', () => {
     const input = noisy('boundary', false, 1);
     input.track.points = input.track.points.slice(0, 3).map((p, i) => ({ ...p, t: DAY0 + 3590 + i * 10 }));
     input.flightOf = new Int32Array(3);
-    const h0 = JSON.parse(buildHour([input], DAY0, 0, opts).json) as HourChunk;
-    const h1 = JSON.parse(buildHour([input], DAY0, 1, opts).json) as HourChunk;
-    expect(decodeSamples(h0.a[0].p, h0.t0).map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3600]);
-    expect(decodeSamples(h1.a[0].p, h1.t0).map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3610]);
+    const h0 = hourOf(buildHour([input], DAY0, 0, opts).json);
+    const h1 = hourOf(buildHour([input], DAY0, 1, opts).json);
+    expect(h0.a[0].points.map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3600]);
+    expect(h1.a[0].points.map((p) => p.t)).toEqual([DAY0 + 3590, DAY0 + 3610]);
+  });
+
+  it('holds a flight that was out of range for the whole hour, by its reports on either side, but no parked aircraft', () => {
+    for (const ground of [false, true]) {
+      const input = noisy('ocean', ground, 1);
+      input.track.points = input.track.points.slice(0, 2).map((p, i) => ({ ...p, t: DAY0 + 3000 + i * 9000 }));
+      input.flightOf = input.flightOf.slice(0, 2);
+      const { a } = hourOf(buildHour([input], DAY0, 1, opts).json);
+      expect(a.map((entry) => entry.points.map((p) => p.t - DAY0))).toEqual(ground ? [] : [[3000, 12_000]]);
+    }
   });
 
   it('gives a self-contained hour its two boundary samples and counts only what flies in it', () => {
@@ -120,32 +135,31 @@ describe('buildHour', () => {
       return input;
     };
     const hour = buildHour([across('flying', false), across('parked', true)], DAY0, 1, { ...opts, selfContained: true });
-    const chunk = JSON.parse(hour.json) as HourChunk;
-    expect(chunk.a.map((entry) => decodeSamples(entry.p, chunk.t0).map((p) => p.t - chunk.t0))).toEqual([[0, 1800, 3600], [0, 1800, 3600]]);
+    const chunk = hourOf(hour.json);
+    expect(chunk.a.map((entry) => entry.points.map((p) => p.t - chunk.t0))).toEqual([[0, 1800, 3600], [0, 1800, 3600]]);
     expect(hour.aircraft).toBe(1);
   });
 
   it('hourboundary: overlap samples on both sides', () => {
     const s = seg('hourboundary');
     const h6 = buildHour([s], DAY0, 6, opts);
-    const c6 = JSON.parse(h6.json) as HourChunk;
+    const c6 = hourOf(h6.json);
     const t6 = DAY0 + 6 * 3600;
     expect(c6.t0).toBe(t6);
-    const d6 = decodeSamples(c6.a[0].p, t6);
+    const d6 = c6.a[0].points;
     expect(d6[d6.length - 1].t).toBeGreaterThanOrEqual(t6 + 3600);
 
     const h7 = buildHour([s], DAY0, 7, opts);
-    const c7 = JSON.parse(h7.json) as HourChunk;
+    const c7 = hourOf(h7.json);
     const t7 = DAY0 + 7 * 3600;
-    const d7 = decodeSamples(c7.a[0].p, t7);
+    const d7 = c7.a[0].points;
     expect(d7[0].t).toBeLessThan(t7);
-    expect(c7.a[0].p[0]).toBeLessThan(0);
     expect(h7.aircraft).toBe(1);
   });
 
   it('turnaround within an hour yields two airborne entries plus a ground entry', () => {
     const s = seg('turnaround');
-    const c = JSON.parse(buildHour([s], DAY0, 9, opts).json) as HourChunk;
+    const c = hourOf(buildHour([s], DAY0, 9, opts).json);
     const air = c.a.filter((e) => e.f !== null);
     const ground = c.a.filter((e) => e.f === null);
     expect(air).toHaveLength(2);
@@ -157,7 +171,7 @@ describe('buildHour', () => {
 
   it('empty hour yields an empty chunk', () => {
     const r = buildHour([seg('normal')], DAY0, 20, opts);
-    expect(JSON.parse(r.json)).toEqual({ v: 1, t0: DAY0 + 20 * 3600, a: [] });
+    expect(hourOf(r.json)).toEqual({ t0: DAY0 + 20 * 3600, a: [] });
     expect(r.aircraft).toBe(0);
     expect(r.h).toBe(20);
     expect(r.bytesGz).toBeGreaterThan(0);
@@ -190,7 +204,7 @@ describe('buildHour', () => {
       simplify: DEFAULT_SIMPLIFY,
       maxBytesGz: Math.floor((without + withG) / 2),
     });
-    const c = JSON.parse(r.json) as HourChunk;
+    const c = hourOf(r.json);
     expect(c.a.length).toBe(2);
     expect(c.a.every((e) => e.f !== null)).toBe(true);
     expect(r.aircraft).toBe(2);

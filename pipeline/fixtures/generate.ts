@@ -214,7 +214,7 @@ export function generateFixtures(): Record<string, ReadsbTrace> {
     out['multileg.json'] = toTrace({ icao: 'f00002', r: 'N45678', t: 'A320', cs: 'DAL456', cat: 'A3' }, pts);
   }
 
-  // 3. gap: airborne only, 45 min of missing data, resumes 8,000 ft lower.
+  // 3. gap: airborne only, 45 min of missing data, resumes 8,000 ft lower and as far along as it would have flown.
   {
     const base = { from: KORD, to: KDEN, t0: at(10, 0), t1: at(12, 0) };
     const pts = [
