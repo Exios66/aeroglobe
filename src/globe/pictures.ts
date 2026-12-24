@@ -83,7 +83,8 @@ export interface Sea {
   /** The colour of the water, carried on over the land beside it. */
   colour: Uint8ClampedArray;
   /**
-   * Red: 255 for water on the map of water, 128 where the Blue Marble has none nearby: silt, or no water.
+   * Red: 255 for water on the map of water, 191 where the Blue Marble has none so close, but further on in
+   * the same water, and 128 where it has none at all: silt, a lake, or no water.
    * Green: 255 at the water and just beside it, falling to 0 further inland; half that at doubtful water.
    * Blue: 255 where there is water for certain, whatever Landsat shows.
    */
@@ -105,8 +106,8 @@ const TORN_LEAST = 3;
  * How surely a pixel is water, from Landsat's true colours and its infrared picture (bands 7, 4 and 3 as
  * red, green and blue). Water is dark in bands 7 and 4 whatever is in it, and silt or glint that lifts
  * them lifts band 3 more. Two things on land are as dark: shade in the mountains, which is the blue of
- * the sky, and black lava, which has no colour. So the map of water has a say: `known` is 1 for water on
- * the map, 0.5 for doubtful water, and `near` tells how close a pixel off the map is to it. Water that is
+ * the sky, and black lava, which has no colour. So the map of water has a say: `known` is 0.75 or
+ * more for water on the map, 0.5 for doubtful water, and `near` tells how close a pixel off the map is to it. Water that is
  * pale in true colour needs no map: neither shade nor lava is. The map lacks many rivers of that kind.
  */
 export function landsatWater(red: number, green: number, blue: number, infrared: ArrayLike<number>, known: number, near: number): number {
@@ -119,7 +120,7 @@ export function landsatWater(red: number, green: number, blue: number, infrared:
       * clamp01((175 - brightest) / 30) * clamp01((band3 - 70) / 20);
     const mapped = Math.max(clamp01((62 - brightest) / 25), silty);
     const notSky = clamp01((green - blue + 6) / 8);
-    water = Math.max(water, mapped * (known < 0.5 ? notSky * known * 2 : notSky + (1 - notSky) * (known * 2 - 1)));
+    water = Math.max(water, mapped * (known < 0.5 ? notSky * known * 2 : notSky + (1 - notSky) * Math.min(1, known * 4 - 2)));
   }
   if (near > 0 && water < 1) {
     const black = clamp01((24 - Math.max(red, green, blue)) / 8);
@@ -200,36 +201,70 @@ function patchFrom(from: number, size: number, seen: Uint8Array, is: (n: number)
   return patch;
 }
 
-/** A square is in a town if at least this share of it and the squares around it is as bright as walls and streets in band 7. */
-const TOWN_SHARE = 0.25;
+/** The sum of the values within `reach` pixels of each pixel, across and down. */
+function sumAround(values: ArrayLike<number>, size: number, reach: number): Float32Array {
+  const rows = new Float32Array(size * size);
+  const sums = new Float32Array(size * size);
+  const slide = (from: ArrayLike<number>, to: Float32Array, start: number, step: number) => {
+    let sum = 0;
+    for (let k = 0; k < reach; k++) sum += from[start + k * step];
+    for (let k = 0; k < size; k++) {
+      if (k + reach < size) sum += from[start + (k + reach) * step];
+      if (k > reach) sum -= from[start + (k - reach - 1) * step];
+      to[start + k * step] = sum;
+    }
+  };
+  for (let y = 0; y < size; y++) slide(values, rows, y * size, 1);
+  for (let x = 0; x < size; x++) slide(rows, sums, x, size);
+  return sums;
+}
+
+/** Shade is judged among the pixels this close to it, and a town by those this close. */
+const SHADE_REACH = 6;
+const TOWN_REACH = 20;
+/** A place is a town if at least this share of it is as bright as walls and streets in band 7. */
+const TOWN_SHARE = 0.2;
 const TOWN_BAND_7 = 70;
+/** Dark pixels are water if on average their green stands out from red and blue by this much, or if hardly any light ones are between them. */
+const WATER_GREEN = 14.5;
+const SOLID_SHARE = 0.98;
+/** Shade is never as light as this. Silt and haze over water are. */
+const PALE = 118;
 
 /**
  * Marks shade between tall buildings, which is as dark as water and which the map of water takes for
- * water in Manhattan. It is grey, and water in towns is green, or pale with silt.
+ * water in Manhattan. Single pixels of the two look alike, so each is judged with the dark ones around
+ * it: silty rivers are a little greener than shade, and wide water is not broken up by roofs and streets.
  */
 export function townShade(pixels: Uint8ClampedArray, infrared: Uint8ClampedArray, size: number): Uint8Array {
-  const shade = new Uint8Array(size * size);
-  const across = Math.ceil(size / CELL);
-  const bright = new Uint16Array(across * across);
-  for (let n = 0; n < shade.length; n++) {
-    if (infrared[n * 4] > TOWN_BAND_7) bright[Math.floor(n / size / CELL) * across + Math.floor((n % size) / CELL)] += 1;
+  const count = size * size;
+  const shade = new Uint8Array(count);
+  const bright = new Uint8Array(count);
+  let anyBright = 0;
+  for (let n = 0; n < count; n++) if (infrared[n * 4] > TOWN_BAND_7) anyBright += bright[n] = 1;
+  if (!anyBright) return shade;
+  const dark = new Uint8Array(count);
+  const tinted = new Uint8Array(count);
+  const green = new Float32Array(count);
+  const ones = new Uint8Array(count).fill(1);
+  for (let n = 0, i = 0; n < count; n++, i += 4) {
+    if (Math.max(infrared[i], infrared[i + 1]) >= 62) continue;
+    dark[n] = 1;
+    if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) <= 24) continue; // too dark to have a colour
+    tinted[n] = 1;
+    // Blue water is no greener than shade, but shade in towns is never blue.
+    green[n] = pixels[i + 2] > pixels[i + 1] + 4 ? 2 * WATER_GREEN : 2 * pixels[i + 1] - pixels[i] - pixels[i + 2];
   }
-  const town = bright.map((_, cell) => {
-    let [sum, count] = [0, 0];
-    for (let y = Math.max(0, Math.floor(cell / across) - 1); y <= Math.min(across - 1, Math.floor(cell / across) + 1); y++) {
-      for (let x = Math.max(0, (cell % across) - 1); x <= Math.min(across - 1, (cell % across) + 1); x++) {
-        sum += bright[y * across + x];
-        count += 1;
-      }
-    }
-    return sum >= count * CELL * CELL * TOWN_SHARE ? 1 : 0;
-  });
-  for (let n = 0; n < shade.length; n++) {
-    if (!town[Math.floor(n / size / CELL) * across + Math.floor((n % size) / CELL)]) continue;
-    const [red, green, blue] = [pixels[n * 4], pixels[n * 4 + 1], pixels[n * 4 + 2]];
-    const most = Math.max(red, green, blue);
-    if (green - red < 9 && most > 24 && most < 118) shade[n] = 1;
+  const around = sumAround(ones, size, SHADE_REACH);
+  const darkAround = sumAround(dark, size, SHADE_REACH);
+  const solid = sumAround(darkAround.map((sum, n) => (sum >= around[n] * SOLID_SHARE ? 1 : 0)), size, SHADE_REACH);
+  const tintedAround = sumAround(tinted, size, SHADE_REACH);
+  const greenAround = sumAround(green, size, SHADE_REACH);
+  const townAround = sumAround(ones, size, TOWN_REACH);
+  const brightAround = sumAround(bright, size, TOWN_REACH);
+  for (let n = 0; n < count; n++) {
+    if (!dark[n] || solid[n] || Math.max(pixels[n * 4], pixels[n * 4 + 1], pixels[n * 4 + 2]) >= PALE) continue;
+    if (brightAround[n] > townAround[n] * TOWN_SHARE && greenAround[n] < tintedAround[n] * WATER_GREEN) shade[n] = 1;
   }
   return shade;
 }
@@ -244,7 +279,7 @@ function waterOf(pixels: Uint8ClampedArray, infrared: Uint8ClampedArray | null, 
     const known = sea ? sea.mask[i] / 255 : 1;
     const near = sea ? sea.mask[i + 1] / 255 : 1;
     // Where the Blue Marble has water as well, it is no street.
-    if (shade[n] && known < 0.7) continue;
+    if (shade[n] && known < 0.9) continue;
     for (let c = 0; c < 3; c++) bands[c] = infrared[i + c];
     water[n] = landsatWater(pixels[i], pixels[i + 1], pixels[i + 2], bands, known, near);
     if (sea?.mask[i + 2]) {
@@ -318,8 +353,10 @@ const INLAND = 3;
 /** Pixels from the shore to certain water where the Blue Marble has blue water, and where it has silt or weed. */
 const OFFSHORE = 3;
 const SILT_OFFSHORE = [6, 10];
-/** Water on the map is doubtful if the Blue Marble has none within this many pixels. */
-const DOUBTFUL = 4;
+/** Water on the map is certain if the Blue Marble has some within this many pixels. */
+const BESIDE_BLUE = 4;
+/** Water on the map is likely if it hangs together with this many pixels of blue water, and doubtful otherwise. */
+const JOINED_BLUE = 3;
 
 /** Distance in pixels from each pixel to the nearest one where `is` holds, counted along rows, columns and diagonals up to `most`. */
 function distanceTo(is: (n: number) => boolean, size: number, most: number): Uint8Array {
@@ -373,7 +410,17 @@ export function splitSea(
   const toWater = distanceTo((n) => wet[n] === 1, size, INLAND);
   const toLand = distanceTo((n) => !wet[n], size, SILT_OFFSHORE[1]);
   // The map takes some mountain shade for water, but the Blue Marble does not. Its glaciers are a greyer blue than any sea.
-  const toBlue = distanceTo((n) => wet[n] === 1 && blue[n] > 0.5 && pixels[n * 4] < pixels[n * 4 + 2] * 0.5, size, DOUBTFUL + INLAND);
+  const seaBlue = (n: number) => wet[n] === 1 && blue[n] > 0.5 && pixels[n * 4] < pixels[n * 4 + 2] * 0.5;
+  const toBlue = distanceTo(seaBlue, size, BESIDE_BLUE + INLAND);
+  // A strait is too narrow for the Blue Marble, but it opens into the sea.
+  const likely = new Uint8Array(wet.length);
+  const seen = new Uint8Array(wet.length);
+  for (let n = 0; n < wet.length; n++) {
+    if (!wet[n] || seen[n]) continue;
+    const patch = patchFrom(n, size, seen, (m) => wet[m] === 1);
+    if (patch.reduce((sum, m) => sum + (seaBlue(m) ? 1 : 0), 0) >= JOINED_BLUE) for (const m of patch) likely[m] = 1;
+  }
+  const toLikely = distanceTo((n) => likely[n] === 1, size, INLAND);
   for (let n = 0; n < wet.length; n++) {
     const i = n * 4;
     // A murky pixel at the coast is part land: the water beside it gives a better colour.
@@ -385,9 +432,9 @@ export function splitSea(
     // Where the map is blank, only blue water is certain.
     const blank = map !== null && map[i + 3] < 255;
     const certain = Math.max(blue[n] * clamp01((toLand[n] - 1) / (OFFSHORE - 1)), dry || blank ? 0 : open);
-    const trust = toBlue[n] < DOUBTFUL + (wet[n] ? 0 : INLAND) ? 1 : 0.5;
-    mask[i] = wet[n] ? 255 * trust : 0;
-    mask[i + 1] = 255 * trust * clamp01((INLAND - toWater[n]) / (INLAND - 1));
+    const beside = toBlue[n] < BESIDE_BLUE + (wet[n] ? 0 : INLAND);
+    mask[i] = wet[n] ? 255 * (beside ? 1 : likely[n] ? 0.75 : 0.5) : 0;
+    mask[i + 1] = 255 * (beside || toLikely[n] < INLAND ? 1 : 0.5) * clamp01((INLAND - toWater[n]) / (INLAND - 1));
     mask[i + 2] = 255 * certain;
     mask[i + 3] = 255;
   }
@@ -564,7 +611,7 @@ export function withMargin(tiles: (Uint8ClampedArray | null)[], size: number, ma
 
 /** Pixels on either side of the edge of a tile that are averaged to tell how its water differs from the next. */
 const EDGE_ACROSS = 2;
-const EDGE_ALONG = 6;
+const EDGE_ALONG = 3;
 
 /**
  * NASA graded its tiles one by one, and the water of some differs from the next. Evens out the step at the
@@ -588,9 +635,11 @@ export function evenEdges(pixels: Uint8ClampedArray, wet: (n: number) => boolean
         const mean = [0, 0, 0];
         let count = 0;
         for (let v = Math.max(0, u - EDGE_ALONG); v <= Math.min(size - 1, u + EDGE_ALONG); v++) {
-          if (!known[v]) continue;
-          count += 1;
-          for (let c = 0; c < 3; c++) mean[c] += step[v * 3 + c];
+          // Past a corner lies the edge between two other tiles.
+          if (!known[v] || (v < margin) !== (u < margin) || (v < size - margin) !== (u < size - margin)) continue;
+          const weight = EDGE_ALONG + 1 - Math.abs(v - u);
+          count += weight;
+          for (let c = 0; c < 3; c++) mean[c] += step[v * 3 + c] * weight;
         }
         for (let k = -margin; count && k < margin; k++) {
           const n = u * along + (edge + k) * across;

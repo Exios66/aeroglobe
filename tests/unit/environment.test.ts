@@ -245,6 +245,39 @@ describe('the close picture of the land', () => {
     expect([...graded.slice(0, 3)]).not.toEqual(BLUE);
   });
 
+  it('keeps silty rivers between the houses, which are as grey as shade', () => {
+    const size = 64;
+    const banks: Rgb = [150, 140, 120];
+    const middle = (32 * size + 32);
+    const shaded = (river: Rgb, infrared: Rgb, wide: number) => {
+      const wet = (x: number) => Math.abs(x - 32) <= wide;
+      return townShade(square(size, banks, river, wet), square(size, CONCRETE, infrared, wet), size)[middle];
+    };
+    expect(shaded([93, 93, 71], [10, 20, 93], 3)).toBe(0); // the Thames, 200 m wide
+    expect(shaded([64, 70, 47], [5, 10, 64], 3)).toBe(0); // the Elbe
+    expect(shaded([106, 106, 97], [10, 20, 106], 9)).toBe(0); // the Mersey, greyer, but wide
+    expect(shaded([106, 106, 97], [10, 20, 106], 3)).toBe(1);
+    expect(shaded([155, 147, 134], [0, 30, 129], 3)).toBe(0); // the Yangtze, pale
+    expect(shaded([41, 66, 74], [0, 0, 41], 3)).toBe(0); // the Bosphorus, blue
+  });
+
+  it('paints black patches in doubtful water, and trusts sure water in a town', () => {
+    const size = 32;
+    const all = () => true;
+    const first = (rgb: Rgb, infrared: Rgb, mask: Rgb) => {
+      const pixels = square(size, rgb, rgb, all);
+      landsatGrade('night')(pixels, square(size, infrared, infrared, all), { colour: square(size, BLUE, BLUE, all), mask: square(size, mask, mask, all) });
+      return [...pixels.slice(0, 4)];
+    };
+    expect(first([0, 0, 0], [0, 0, 0], [128, 0, 0])).toEqual([...BLUE, 255]);
+    const street = (x: number) => x % 2 === 0;
+    const pixels = square(size, [150, 140, 120], [50, 51, 45], street);
+    landsatGrade('night')(pixels, square(size, CONCRETE, [8, 11, 46], street), {
+      colour: square(size, BLUE, BLUE, all), mask: square(size, SHORE, SHORE, all),
+    });
+    expect([...pixels.slice(0, 3)]).toEqual(BLUE);
+  });
+
   it('takes out glint: bright pixels by themselves in the water', () => {
     const size = 8;
     const glint = (x: number, y: number) => x === 4 && y === 4;
@@ -333,6 +366,22 @@ describe('the close picture of the land', () => {
     expect(mask([72, 71, 36], all, 128)[2]).toBe(0); // and nothing else
   });
 
+  it('trusts a strait that opens into the sea, and not a patch by itself', () => {
+    const size = 40;
+    const map = new Uint8ClampedArray(size * size * 4);
+    const pixels = square(size, [72, 71, 46], [10, 27, 61], (_, y) => y < 6);
+    // Sea at the top, a strait three pixels wide down from it, and a patch beside it.
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (y < 6 || Math.abs(x - 10) < 2 || (Math.abs(x - 30) < 2 && y > 20 && y < 34)) map[(y * size + x) * 4 + 3] = 255;
+    }
+    const { mask } = splitSea(pixels, map, size, 'night');
+    const at = (x: number, y: number) => [...mask.slice((y * size + x) * 4, (y * size + x) * 4 + 2)];
+    expect(at(10, 2)).toEqual([255, 255]);
+    expect(at(10, 30)).toEqual([191, 255]);
+    expect(at(30, 28)).toEqual([128, 128]);
+    expect(landsatWater(41, 66, 74, [0, 0, 41], 191 / 255, 1)).toBe(1); // the Bosphorus
+  });
+
   it('joins a tile with the edges of its neighbours, and does without those that are missing', () => {
     const tile = (value: number) => new Uint8ClampedArray(2 * 2 * 4).map((_, i) => value * 10 + Math.floor(i / 4));
     const around = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (n === 5 ? null : tile(n)));
@@ -352,6 +401,20 @@ describe('the close picture of the land', () => {
     expect(Math.abs(level(pixels, margin) - level(pixels, margin - 1))).toBeLessThan(4);
     for (let y = 1; y < size; y++) expect(Math.abs(level(pixels, y) - level(pixels, y - 1)), `row ${y}`).toBeLessThan(5);
     expect(level(pixels, 24)).toBe(114);
+  });
+
+  it('evens out all four edges, up to the corners', () => {
+    const [size, margin] = [48, 8];
+    const inside = (x: number, y: number) => Math.min(x, y) >= margin && Math.max(x, y) < size - margin;
+    const pixels = square(size, [31, 47, 70], [24, 66, 114], inside);
+    evenEdges(pixels, () => true, size, margin);
+    const blue = (x: number, y: number) => pixels[(y * size + x) * 4 + 2];
+    for (const [low, high] of [[margin - 1, margin], [size - margin, size - margin - 1]]) {
+      for (let u = margin + 9; u < size - margin - 9; u++) {
+        expect(Math.abs(blue(u, low) - blue(u, high)), `row ${low}, ${u}`).toBeLessThan(4);
+        expect(Math.abs(blue(low, u) - blue(high, u)), `column ${low}, ${u}`).toBeLessThan(4);
+      }
+    }
   });
 
   it('fills the blank columns at the date line', () => {
