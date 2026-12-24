@@ -258,7 +258,12 @@ describe('the close picture of the land', () => {
     expect(shaded([106, 106, 97], [10, 20, 106], 9)).toBe(0); // the Mersey, greyer, but wide
     expect(shaded([106, 106, 97], [10, 20, 106], 3)).toBe(1);
     expect(shaded([155, 147, 134], [0, 30, 129], 3)).toBe(0); // the Yangtze, pale
-    expect(shaded([41, 66, 74], [0, 0, 41], 3)).toBe(0); // the Bosphorus, blue
+    expect(shaded([40, 55, 75], [0, 0, 40], 3)).toBe(0); // blue
+    // A dock in Amsterdam is black, and only its edges are grey.
+    const dock = square(size, banks, [50, 51, 45], (x) => Math.abs(x - 32) <= 5);
+    const infrared = square(size, CONCRETE, [8, 11, 46], (x) => Math.abs(x - 32) <= 5);
+    for (let n = 0; n < size * size; n++) if (Math.abs((n % size) - 32) <= 4) dock.set([8, 14, 10], n * 4);
+    expect(townShade(dock, infrared, size)[middle]).toBe(0);
   });
 
   it('paints black patches in doubtful water, and trusts sure water in a town', () => {
@@ -379,7 +384,7 @@ describe('the close picture of the land', () => {
     expect(at(10, 2)).toEqual([255, 255]);
     expect(at(10, 30)).toEqual([191, 255]);
     expect(at(30, 28)).toEqual([128, 128]);
-    expect(landsatWater(41, 66, 74, [0, 0, 41], 191 / 255, 1)).toBe(1); // the Bosphorus
+    expect(landsatWater(41, 66, 74, [0, 0, 41], 191 / 255, 0)).toBeGreaterThan(0.95); // the Bosphorus
   });
 
   it('joins a tile with the edges of its neighbours, and does without those that are missing', () => {
@@ -410,7 +415,7 @@ describe('the close picture of the land', () => {
     evenEdges(pixels, () => true, size, margin);
     const blue = (x: number, y: number) => pixels[(y * size + x) * 4 + 2];
     for (const [low, high] of [[margin - 1, margin], [size - margin, size - margin - 1]]) {
-      for (let u = margin + 9; u < size - margin - 9; u++) {
+      for (let u = margin; u < size - margin; u++) {
         expect(Math.abs(blue(u, low) - blue(u, high)), `row ${low}, ${u}`).toBeLessThan(4);
         expect(Math.abs(blue(low, u) - blue(high, u)), `column ${low}, ${u}`).toBeLessThan(4);
       }

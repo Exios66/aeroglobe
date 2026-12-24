@@ -242,7 +242,8 @@ export function townShade(pixels: Uint8ClampedArray, infrared: Uint8ClampedArray
   const bright = new Uint8Array(count);
   let anyBright = 0;
   for (let n = 0; n < count; n++) if (infrared[n * 4] > TOWN_BAND_7) anyBright += bright[n] = 1;
-  if (!anyBright) return shade;
+  // Not even enough for a town in the corner of the tile, where the least of it is seen.
+  if (anyBright < (TOWN_REACH + 1) ** 2 * TOWN_SHARE) return shade;
   const dark = new Uint8Array(count);
   const tinted = new Uint8Array(count);
   const green = new Float32Array(count);
@@ -264,6 +265,8 @@ export function townShade(pixels: Uint8ClampedArray, infrared: Uint8ClampedArray
   const brightAround = sumAround(bright, size, TOWN_REACH);
   for (let n = 0; n < count; n++) {
     if (!dark[n] || solid[n] || Math.max(pixels[n * 4], pixels[n * 4 + 1], pixels[n * 4 + 2]) >= PALE) continue;
+    // Black pixels have no colour to judge by. They are shade only among others that are: a dock is black throughout.
+    if (!tinted[n] && tintedAround[n] < darkAround[n] * 0.4) continue;
     if (brightAround[n] > townAround[n] * TOWN_SHARE && greenAround[n] < tintedAround[n] * WATER_GREEN) shade[n] = 1;
   }
   return shade;
