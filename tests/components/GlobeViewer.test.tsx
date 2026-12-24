@@ -14,7 +14,7 @@ vi.mock('cesium', () => cesium);
 function makeViewer() {
   let destroyed = false;
   return {
-    scene: { globe: { depthTestAgainstTerrain: true }, canvas: document.createElement('canvas') },
+    scene: { globe: { depthTestAgainstTerrain: true }, skyBox: {} as object | undefined, canvas: document.createElement('canvas') },
     cesiumWidget: {} as { showErrorPanel?: (title: string, message?: string, error?: string) => void },
     useDefaultRenderLoop: true,
     screenSpaceEventHandler: { destroy: vi.fn() },
@@ -57,6 +57,12 @@ describe('GlobeViewer', () => {
     unmount();
     expect(onReady).toHaveBeenLastCalledWith(null);
     expect(viewer.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops Cesium's own star map before a frame can fetch it, and keeps its Sun and Moon", () => {
+    render(<GlobeViewer label="Globe" />);
+    expect(viewer.scene.skyBox).toBeUndefined();
+    expect(cesium.Viewer.mock.calls[0][1]).not.toHaveProperty('skyBox');
   });
 
   it('adds terrain when an Ion token is set', async () => {

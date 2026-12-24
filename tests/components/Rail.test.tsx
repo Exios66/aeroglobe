@@ -50,6 +50,16 @@ describe('Rail', () => {
     expect(useUiStore.getState().drawer).toBe('traffic');
   });
 
+  it('opens the About panel, ends the tour for it, and keeps the link to the code', () => {
+    useUiStore.getState().setTourStep(1);
+    render(<Rail />);
+    const about = screen.getByRole('button', { name: 'About' });
+    expect(about).toHaveAttribute('aria-controls', 'drawer-about');
+    fireEvent.click(about);
+    expect(useUiStore.getState()).toMatchObject({ tourStep: null, drawer: 'about' });
+    expect(screen.getByRole('link', { name: 'GitHub' })).toBeInTheDocument();
+  });
+
   it('has no tour without a globe', () => {
     useUiStore.getState().setGlobeFailed();
     render(<Rail />);
@@ -93,6 +103,15 @@ describe('keyboard shortcuts', () => {
     expect(fireEvent.keyDown(document.body, { key: '/' })).toBe(false);
     expect(search).toHaveFocus();
     expect(fireEvent.keyDown(search, { key: '/' })).toBe(true);
+  });
+
+  it('opens the About panel with "?", ending a tour, but types it inside a field', () => {
+    useUiStore.getState().setTourStep(2);
+    render(<Harness />);
+    expect(fireEvent.keyDown(screen.getByRole('combobox'), { key: '?' })).toBe(true);
+    expect(useUiStore.getState()).toMatchObject({ tourStep: 2, drawer: null });
+    fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+    expect(useUiStore.getState()).toMatchObject({ tourStep: null, drawer: 'about' });
   });
 
   it('plays with the space bar, leaving buttons, fields and modified keys alone', () => {

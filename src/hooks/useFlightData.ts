@@ -22,7 +22,7 @@ type FlightDataState = {
  * Returns stored flights, update/playback times, and load status. While mounted it polls the API
  * when `VITE_API_BASE_URL` is set. Otherwise it loads the chosen hour, or the one the day opens
  * on, from the static data directory, reports its source and starts playing. Caught errors become status messages; existing flights remain.
- * `retry` re-runs the static load after a failure (spec §7 catalog failure → retry).
+ * `retry` re-runs the static load after a failure.
  */
 export function useFlightData() {
   const flights = useFlightStore((state) => state.flights);

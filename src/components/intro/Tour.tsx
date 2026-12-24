@@ -4,6 +4,7 @@ import { usePublishedHeight } from '../../hooks/usePublishedHeight';
 import { openingTime } from '../../sim/insights';
 import { useFlightStore, useSettingsStore, useUiStore } from '../../store';
 import type { PlaybackSpeed } from '../../utils/playback';
+import { openAbout } from '../about/openAbout';
 import { sourceKind } from '../layout/describePicture';
 import { useFeed } from '../layout/feed';
 import { Button } from '../ui/Button';
@@ -153,10 +154,11 @@ function TourPanel({ step }: { step: number }) {
       </div>
       <div aria-live="polite">
         <h2 ref={headingRef} id={titleId} tabIndex={-1} className="tour-title display text-balance text-xl !outline-none">{stop.title}</h2>
-        <p className="mt-2 text-ink/80">{stop.body}</p>
+        <p className="mt-2 text-pretty text-ink/80">{stop.body}</p>
       </div>
       <div className="tour-actions">
         {index > 0 && <Button onClick={() => go(index - 1)}>Back</Button>}
+        {stop.id === 'finish' && <Button onClick={openAbout}>How it was built</Button>}
         <Button ref={nextRef} variant="primary" onClick={() => go(index + 1)}>{last ? 'Finish' : 'Next'}</Button>
       </div>
     </section>

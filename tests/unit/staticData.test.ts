@@ -218,6 +218,29 @@ describe('loadLatestStates', () => {
     expect(states[0].detail).toBeUndefined();
   });
 
+  it('asks for the positions without waiting for the flights index', async () => {
+    stubStaticDataFetch();
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let releaseIndex!: () => void;
+    const held = new Promise<void>((resolve) => { releaseIndex = resolve; });
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).includes('/flights/')) await held;
+      return answer(input, init);
+    });
+    const load = loadLatestStates('/data/');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/data/tracks/2026-10-12/00.json', expect.anything()));
+    releaseIndex();
+    expect((await load).states).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it('refuses a catalog in a format it does not know', async () => {
+    const fixtures = staticDataFixtures();
+    fixtures.catalog.schemaVersion = 2;
+    stubStaticDataFetch(fixtures);
+    await expect(loadLatestStates('/data/')).rejects.toThrow('catalog.json has format version 2, but this page reads version 1');
+  });
+
   it('throws when the catalog has no days', async () => {
     vi.stubGlobal(
       'fetch',

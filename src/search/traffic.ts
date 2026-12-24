@@ -90,6 +90,15 @@ export interface TrafficCounts {
   statuses: Map<FlightStatus, number>;
 }
 
+export const noCounts = (): TrafficCounts => ({
+  altitude: new Uint32Array(BINS),
+  regions: new Map(),
+  phases: new Map(),
+  operators: new Map(),
+  types: new Map(),
+  statuses: new Map(),
+});
+
 export interface TrafficView {
   /** Unix milliseconds; null while the view holds last reports. */
   time: number | null;
@@ -146,14 +155,7 @@ export function viewTraffic(index: TrafficIndex, filters: FilterState, reference
 
   /** An aircraft that fails one filter still counts towards that filter's own group. */
   const countAll = (): TrafficCounts => {
-    const counts: TrafficCounts = {
-      altitude: new Uint32Array(BINS),
-      regions: new Map(),
-      phases: new Map(),
-      operators: new Map(),
-      types: new Map(),
-      statuses: new Map(),
-    };
+    const counts = noCounts();
     index.flights.forEach((flight, i) => {
       const failed = failures(i);
       if (failed < 0) return;

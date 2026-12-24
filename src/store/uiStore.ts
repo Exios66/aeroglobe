@@ -3,7 +3,7 @@ import type { TimeWindow } from '../sim/timeWindow';
 import { DEFAULT_PLAYBACK_SPEED, type PlaybackSpeed } from '../utils/playback';
 
 /** The panel beside the rail (a sheet on phones). Only one is open at a time. */
-export type DrawerId = 'traffic' | 'filters' | 'display' | 'logbook';
+export type DrawerId = 'traffic' | 'filters' | 'display' | 'logbook' | 'about';
 
 /** `free` leaves the camera alone; the others keep it on the selected aircraft. */
 export type FollowMode = 'free' | 'orbit' | 'chase';

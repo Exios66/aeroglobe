@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildAirlines, buildAirports, filterOurAirportsCsv, parseCsv } from '../../pipeline/ref';
 
@@ -124,6 +125,29 @@ describe('buildAirlines', () => {
     expect(buildAirlines(DAT_AL)).toEqual([
       ['AAA', null, 'Alpha Air', null],
       ['UAL', 'UA', 'United Airlines', 'UNITED'],
+    ]);
+  });
+
+  it('adds corrections and lets them replace OpenFlights rows', () => {
+    const corrections = 'icao,iata,name,callsign,source\nUAL,UA,United,UNITED,x\nDED,,"Alive, again",,x\n';
+    expect(buildAirlines(DAT_AL, corrections)).toEqual([
+      ['AAA', null, 'Alpha Air', null],
+      ['DED', null, 'Alive, again', null],
+      ['UAL', 'UA', 'United', 'UNITED'],
+    ]);
+    expect(() => buildAirlines(DAT_AL, 'icao,iata,name\nab,,Bad')).toThrow(/invalid airline correction 'ab'/);
+  });
+
+  it('names the airlines that the reference inputs once missed', () => {
+    const input = (file: string) => readFileSync(`pipeline/inputs/${file}`, 'utf8');
+    const corrections = parseCsv(input('airline-corrections.csv'));
+    const codes = corrections.slice(1).map(([icao]) => icao);
+    expect(codes).toEqual([...new Set(codes)].sort());
+    expect(corrections.every((row) => row.length === 5 && row[4])).toBe(true);
+
+    const names = new Map(buildAirlines(input('openflights-airlines.dat'), input('airline-corrections.csv')).map((row) => [row[0], row[2]]));
+    expect(['FDX', 'UPS', 'CKS', 'EDV', 'ROU', 'PDT'].map((code) => names.get(code))).toEqual([
+      'FedEx Express', 'UPS Airlines', 'Kalitta Air', 'Endeavor Air', 'Air Canada Rouge', 'Piedmont Airlines',
     ]);
   });
 });

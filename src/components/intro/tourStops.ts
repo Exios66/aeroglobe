@@ -42,13 +42,15 @@ const speed = (ms: number, units: Units) => {
 };
 
 function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourStop | null {
-  const flight: Flight | null = insights.fastest ?? insights.highest;
+  // An airline in daylight makes the better picture, so it is followed before a faster aircraft in the dark.
+  const { daylit } = insights;
+  const flight: Flight | null = daylit?.flight ?? insights.fastest ?? insights.highest;
   if (!flight) return null;
   const name = flight.callsign?.trim() || flight.icao24.toUpperCase();
   const was = kind === 'live' ? 'is' : 'was';
   const altitude = length(flight.baroAltitude ?? 0, units);
   const groundSpeed = speed(flight.velocity ?? 0, units);
-  if (flight !== insights.fastest) {
+  if (!daylit && flight !== insights.fastest) {
     return {
       id: 'flight',
       title: `The highest aircraft, ${name}`,
@@ -57,13 +59,15 @@ function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourSt
       flight: flight.icao24,
     };
   }
+  const rank = flight === insights.fastest ? 'The fastest aircraft'
+    : `${daylit?.fastest ? 'The' : 'One of the'} fastest aircraft in daylight`;
   const wind = (flight.velocity ?? 0) > 285
     ? 'Ground speed includes the wind, and only a strong tailwind makes an airliner this quick.'
     : 'Ground speed includes the wind.';
   return {
     id: 'flight',
-    title: `The fastest aircraft, ${name}`,
-    body: `${name} ${was} doing ${groundSpeed} over the ground at ${altitude}. ${wind} The camera is following it.`,
+    title: `${rank}, ${name}`,
+    body: `${daylit ? `This ${daylit.operator} flight` : name} ${was} doing ${groundSpeed} over the ground at ${altitude}. ${wind} The camera is following it.`,
     view: null,
     flight: flight.icao24,
   };
@@ -108,7 +112,7 @@ export function tourStops(insights: SkyInsights, context: TourContext): TourStop
     stops.push({
       id: 'busiest',
       title: busiest.city ? `The busiest sky, near ${busiest.city}` : 'The busiest sky',
-      body: `${count(busiest.count)} aircraft ${live ? 'are' : 'were'} within 300 km of this point, the densest traffic in the ${dataName}. Colour shows altitude: ${palette === 'dusk' ? 'amber is low, blue' : 'blue is low, yellow'} is cruising height.`,
+      body: `${count(busiest.count)} aircraft ${live ? 'are' : 'were'} within 300 km of this point, the densest traffic in the ${dataName}. Color shows altitude: ${palette === 'dusk' ? 'amber is low, blue' : 'blue is low, yellow'} is cruising height.`,
       view: { longitude: busiest.longitude, latitude: busiest.latitude, height: 1_100_000 },
     });
   }

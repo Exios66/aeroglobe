@@ -12,19 +12,11 @@ export interface OpenSkySnapshot {
 
 const OPEN_SKY_URL = 'https://opensky-network.org/api/states/all';
 
-/** Optional Basic auth for the OpenSky API; without it the anonymous quota applies. */
-function authHeader(): Record<string, string> {
-  const user = process.env.OPENSKY_USER;
-  const pass = process.env.OPENSKY_PASS;
-  if (!user || !pass) return {};
-  return { Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}` };
-}
-
 const REQUEST_TIMEOUT_MS = 18_000;
 
-/** Fetches a global state-vector snapshot for the current instant. @throws {Error} On a non-OK response or a stalled one. */
+/** Fetches a global state-vector snapshot for the current instant, without an account. @throws {Error} On a non-OK response or a stalled one. */
 export async function fetchOpenSkySnapshot(): Promise<OpenSkySnapshot> {
-  const response = await fetch(OPEN_SKY_URL, { headers: authHeader(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const response = await fetch(OPEN_SKY_URL, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`OpenSky request failed with status ${response.status}`);
   return (await response.json()) as OpenSkySnapshot;
 }

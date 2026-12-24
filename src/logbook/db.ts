@@ -1,8 +1,7 @@
 /**
  * Personal logbook persistence. A small typed IndexedDB wrapper (zero dependencies) with an
  * injectable storage backend so unit tests can run an in-memory implementation instead of
- * IndexedDB. Entries follow spec §6.7:
- * { id, date, flightNumber?, depIcao, arrIcao, aircraftType?, registration?, seat?, notes?, linkedFlightId? }
+ * IndexedDB. Nothing here leaves the visitor's browser.
  */
 export interface LogbookEntry {
   id: string;
@@ -58,7 +57,7 @@ export function createIndexedDbLogbookStorage(): LogbookStorage {
           const request = body(transaction.objectStore(STORE_NAME));
           request.onerror = () => reject(request.error ?? new Error(`logbook ${mode} failed`));
           transaction.onerror = () => reject(transaction.error ?? new Error(`logbook ${mode} transaction failed`));
-          // The write counts only when the transaction commits (CodeRabbit finding on db.ts).
+          // The write counts only when the transaction commits.
           transaction.oncomplete = () => resolve(request.result as T);
           transaction.onabort = () => reject(transaction.error ?? new Error(`logbook ${mode} transaction aborted`));
         }),

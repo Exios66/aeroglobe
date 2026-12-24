@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AirportRow } from '../../src/services/staticData';
+import type { AirlineRow, AirportRow } from '../../src/services/staticData';
 import {
-  airborneAt, busiestArea, fastestFlight, highestFlight, lightSplit, northAtlanticCount, openingTime, skyInsights,
+  airborneAt, busiestArea, daylitFlight, fastestFlight, highestFlight, lightSplit, northAtlanticCount, openingTime, skyInsights,
   terminatorLongitude,
 } from '../../src/sim/insights';
 import { Fleet, HIDDEN } from '../../src/sim/fleet';
@@ -84,6 +84,20 @@ describe('extremes', () => {
     ];
     expect(highestFlight(list)).toBe(honest);
     expect(fastestFlight(list)).toBe(quick);
+  });
+
+  it('finds the fastest airline flight in full daylight', () => {
+    const airlines = new Map<string, AirlineRow>([['AAL', ['AAL', 'AA', 'American Airlines', 'AMERICAN']]]);
+    const [longitude, latitude] = subsolarPoint(NOW);
+    const night = flight({ callsign: 'AAL1', velocity: 330, longitude: longitude + 180, latitude: -latitude });
+    const unnamed = flight({ callsign: 'N280YB', velocity: 300, longitude, latitude });
+    const named = flight({ callsign: 'AAL2', velocity: 290, longitude, latitude });
+    const slower = flight({ callsign: 'AAL3', velocity: 280, longitude, latitude });
+    expect(daylitFlight([night, unnamed, slower, named], NOW, airlines))
+      .toEqual({ flight: named, operator: 'American Airlines', fastest: false });
+    expect(daylitFlight([night, slower, named], NOW, airlines)).toMatchObject({ flight: named, fastest: true });
+    expect(daylitFlight([night, unnamed], NOW, airlines)).toBeNull();
+    expect(daylitFlight([night, named], NOW, new Map())).toBeNull();
   });
 
   it('has no winner among implausible readings only', () => {

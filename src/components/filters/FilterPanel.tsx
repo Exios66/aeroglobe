@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useTraffic } from '../../hooks/useTraffic';
+import { noCounts, type TrafficCounts } from '../../search/traffic';
 import { PHASE_LABELS, type FlightPhase } from '../../sim/phase';
-import { useCatalogStore, useFilterStore, useSettingsStore } from '../../store';
+import { useCatalogStore, useFilterStore, useSettingsStore, useUiStore } from '../../store';
 import { activeFilterCount } from '../../store/filterStore';
 import { ALTITUDE_MAX_FT } from '../../theme/altitude';
 import type { RegionCode } from '../../types/filters';
@@ -15,9 +17,23 @@ import { OperatorFilter } from './OperatorFilter';
 
 const PHASES: FlightPhase[] = ['climb', 'cruise', 'descent', 'ground'];
 const MAX_TYPES = 12;
+/** By then projected aircraft that were climbing or descending have mostly levelled off. */
+const LEVEL_AFTER_MS = 5 * 60_000;
 
 const without = <T,>(items: T[], item: T) => items.filter((other) => other !== item);
 const sum = (counts: Map<unknown, number>) => Array.from(counts.values()).reduce((total, count) => total + count, 0);
+
+/**
+ * The counts, brought up to date only while the drawer is open: counting 12,000 aircraft takes about
+ * 15 ms, once a second. A closed drawer keeps its last numbers, which are seen as it slides away.
+ */
+function useCountsWhileOpen(traffic: { readonly counts: TrafficCounts }): TrafficCounts {
+  const open = useUiStore((state) => state.drawer === 'filters');
+  const [kept, setKept] = useState(noCounts);
+  const counts = open ? traffic.counts : kept;
+  if (counts !== kept) setKept(counts);
+  return counts;
+}
 
 /** The Filters drawer. Every number is the aircraft a choice would leave on the globe. */
 export function FilterPanel() {
@@ -25,7 +41,11 @@ export function FilterPanel() {
   const { setFilter, resetFilters } = filters;
   const airlines = useCatalogStore((state) => state.airlines);
   const units = useSettingsStore((state) => state.settings.units);
-  const { flights, total, counts } = useTraffic();
+  const traffic = useTraffic();
+  const { flights, total } = traffic;
+  const counts = useCountsWhileOpen(traffic);
+  const levelledOff = useUiStore(({ playbackTime, timeWindow }) =>
+    playbackTime !== null && timeWindow !== null && playbackTime.getTime() - timeWindow.recordedEnd > LEVEL_AFTER_MS);
   const active = activeFilterCount(filters);
 
   const [low, high] = filters.altitudeRange;
@@ -109,6 +129,7 @@ export function FilterPanel() {
         options={PHASES.map((phase) => ({ value: phase, label: PHASE_LABELS[phase], count: counts.phases.get(phase) ?? 0 }))}
         selected={filters.phases}
         onChange={(phases) => setFilter({ phases })}
+        note={levelledOff && 'Projected aircraft level off, so few are climbing or descending.'}
       />
       <FacetList
         title="Region"

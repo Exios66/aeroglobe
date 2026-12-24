@@ -59,7 +59,9 @@ searchRouter.get('/', async (req, res) => {
     ];
   });
 
-  const merged = rankResults(query, [...liveResults, ...searchMockFlights(query)]).slice(0, 8);
+  // Sample flights belong only with sample aircraft: among real ones they would pass for real.
+  const sampleResults = livePayload.source === 'mock' ? searchMockFlights(query) : [];
+  const merged = rankResults(query, [...liveResults, ...sampleResults]).slice(0, 8);
   const responseBody = {
     results: merged,
     source: livePayload.source,

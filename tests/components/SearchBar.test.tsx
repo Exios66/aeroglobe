@@ -39,7 +39,7 @@ describe('SearchBar', () => {
       useFilterStore.getState().resetFilters();
       useFlightStore.setState({ flights: new Map(), fleet: null, selectedFlightId: null });
       useCatalogStore.setState({ records: [], airports: new Map(), airlines: new Map() });
-      useUiStore.setState({ loadedHour: null, pendingSeek: null });
+      useUiStore.setState({ loadedHour: null, pendingSeek: null, dataDays: [], selectedDataDay: null });
       useGlobeApi.setState({ api: null });
     });
   });
@@ -119,6 +119,67 @@ describe('SearchBar', () => {
     await user.click(await screen.findByRole('option', { name: 'Lufthansa' }));
     expect(input).toHaveValue('Lufthansa');
     expect(await screen.findByRole('option', { name: /DLH4/ })).toBeInTheDocument();
+  });
+
+  it('never suggests an airline that has no aircraft in the data', async () => {
+    useCatalogStore.setState({ airlines: new Map(airlines).set('BEL', ['BEL', 'SN', 'Brussels Airlines', 'BEELINE']) });
+    const { user, input } = setup();
+    await user.type(input, 'brussels airlines');
+    expect(await screen.findByText('Nothing matches “brussels airlines”.', { selector: 'p:not([role])' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Did you mean' })).not.toBeInTheDocument();
+  });
+
+  describe('for a pair of airports', () => {
+    const days = [{ date: '2026-11-08', source: 'opensky' }, { date: '2026-10-12', source: 'simulated' }];
+    const near: FlightRecord = { ...record, dep: { ...record.dep, ap: null }, arr: { ...record.arr, ap: null }, km: 5 };
+
+    it('says that a short recording has no routes, and opens the simulated day with the same text', async () => {
+      useCatalogStore.setState({ records: [near], dayDate: '2026-11-08' });
+      useUiStore.setState({ dataDays: days });
+      const { user, input } = setup();
+      await user.type(input, 'ord-den');
+      const option = await screen.findByRole('option', { name: /Open the simulated day/ });
+      expect(screen.getByText('This recording is too short to show routes.', { selector: 'p:not([role])' })).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Did you mean' })).not.toBeInTheDocument();
+      await user.click(option);
+      expect(useUiStore.getState().selectedDataDay).toBe('2026-10-12');
+      expect(input).toHaveValue('ord-den');
+      act(() => useCatalogStore.setState({ records: [record], dayDate: '2026-10-12' }));
+      expect(await screen.findByRole('option', { name: /UAL99/ })).toBeInTheDocument();
+    });
+
+    it('offers no simulated day when there is none', async () => {
+      useCatalogStore.setState({ records: [near] });
+      const { user, input } = setup();
+      await user.type(input, 'ord-den');
+      expect(await screen.findByText('This recording is too short to show routes.', { selector: 'p:not([role])' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /simulated/ })).not.toBeInTheDocument();
+    });
+
+    it('offers the two airports when nothing flies between them', async () => {
+      const { user, input } = setup();
+      await user.type(input, 'den to ord');
+      expect(await screen.findByText('No flights from DEN to ORD on this day.', { selector: 'p:not([role])' })).toBeInTheDocument();
+      const group = screen.getByRole('group', { name: 'Airports' });
+      expect(within(group).getAllByRole('option').map((option) => option.textContent)).toEqual([
+        expect.stringMatching(/^DEN/), expect.stringMatching(/^ORD/),
+      ]);
+    });
+  });
+
+  it('offers the simulated day from the empty field until it is the one on the globe', async () => {
+    useCatalogStore.setState({ dayDate: '2026-11-08' });
+    useUiStore.setState({ dataDays: [{ date: '2026-11-08', source: 'opensky' }, { date: '2026-10-12', source: 'simulated' }], introOpen: true });
+    const { user, input } = setup();
+    await user.click(input);
+    await user.click(screen.getByRole('option', { name: /See a full simulated day/ }));
+    expect(useUiStore.getState().selectedDataDay).toBe('2026-10-12');
+    expect(useUiStore.getState().introOpen).toBe(false);
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    act(() => useCatalogStore.setState({ dayDate: '2026-10-12' }));
+    await user.click(input);
+    expect(screen.getByRole('group', { name: 'Try one of these' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /simulated/ })).not.toBeInTheDocument();
   });
 
   it('offers examples that work when the field is empty', async () => {

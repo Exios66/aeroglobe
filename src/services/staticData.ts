@@ -1,44 +1,15 @@
+import {
+  SCHEMA_VERSION,
+  type AirlineRow,
+  type AirportRow,
+  type Catalog,
+  type CatalogDay,
+  type FlightRecord,
+} from '../../shared/dataFormat';
 import { decodeSamples, type ChunkEntry, type HourChunk, type SamplePoint } from '../../shared/trackCodec';
 import type { Flight, FlightDetail } from '../types/flight';
 
-export interface CatalogDay {
-  date: string;
-  source: string;
-  attribution: string;
-  featured: boolean;
-  hours: { h: number; file: string; bytes: number; aircraft: number }[];
-  flightsFile: string;
-}
-
-export interface Catalog {
-  schemaVersion: number;
-  generatedAt: string;
-  days: CatalogDay[];
-  airportsFile: string;
-  airlinesFile: string;
-  timezonesFile: string;
-}
-
-/** Pipeline flight record (spec §5.3). */
-export interface FlightRecord {
-  id: string;
-  icao24: string;
-  cs: string | null;
-  r: string | null;
-  ty: string | null;
-  al: string | null;
-  dep: { ap: string | null; t: number; conf: string };
-  arr: { ap: string | null; t: number; conf: string };
-  km: number;
-  maxAltFt: number;
-  hours: number[];
-}
-
-/** Compact airport row from `ref/airports.json`: [icao, iata, name, city, country, lat, lon, elevFt, tz]. */
-export type AirportRow = [string, string | null, string, string, string, number, number, number, string | null];
-
-/** Compact airline row from `ref/airlines.json`: [icao, iata, name, callsignPrefix]. */
-export type AirlineRow = [string, string | null, string, string | null];
+export type { AirlineRow, AirportRow, Catalog, CatalogDay, FlightRecord };
 
 /**
  * Resolves the data directory from `VITE_DATA_BASE_URL`, defaulting to `data/` under the
@@ -80,9 +51,14 @@ async function fetchJson<T>(base: string, file: string, revision = ''): Promise<
   }
 }
 
-/** Fetches and validates the catalog. @throws {Error} On a non-OK response or missing days. */
+/** Fetches and validates the catalog. @throws {Error} On a non-OK response, another format version or missing days. */
 export async function fetchCatalog(base: string): Promise<Catalog> {
   const catalog = await fetchJson<Catalog>(base, 'catalog.json');
+  // The declared type is a promise the file may not keep, so the version is read as any number.
+  const version: number | undefined = catalog.schemaVersion;
+  if (version !== SCHEMA_VERSION) {
+    throw new Error(`catalog.json has format version ${String(version)}, but this page reads version ${SCHEMA_VERSION}`);
+  }
   if (!Array.isArray(catalog.days)) throw new Error('catalog.json has no days array');
   return catalog;
 }
@@ -261,8 +237,8 @@ export function buildFlightDetail(
  * index entry keep their recorded data and have no detail.
  *
  * A failing hour chunk does not fail the whole load: the nearest populated hour is tried, and the
- * failed hours come back in `unavailableHours` so the timeline can mark them as unavailable
- * (spec §7 — never fabricate positions for a missing hour).
+ * failed hours come back in `unavailableHours` so the timeline can mark them as unavailable.
+ * Positions are never made up for a missing hour.
  */
 export async function loadLatestStates(
   base: string,
@@ -295,6 +271,9 @@ export async function loadLatestStates(
     latestHour(day) !== null ? day.hours.filter((h) => !populated.includes(h)).sort(byDistance) : [],
   ].flat();
 
+  // The positions are the largest file and need only the catalog, so they start now; the loop below
+  // picks this request up from the cache, and deals with its failure.
+  void fetchJson(base, selected.file, catalog.generatedAt).catch(() => undefined);
   const [records, airportRows, airlineRows] = await Promise.all([
     fetchFlightsIndex(base, day.flightsFile, catalog.generatedAt).catch(() => [] as FlightRecord[]),
     fetchRows<AirportRow>(base, catalog.airportsFile, catalog.generatedAt),

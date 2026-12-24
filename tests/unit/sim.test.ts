@@ -292,8 +292,34 @@ describe('Fleet, past the last observation', () => {
   ])('does not send an aircraft %s on across the country', (_, altitude, speed) => {
     const fleet = new Fleet([flight('a', cruise(51.6, 25.3, 158, speed, [0], altitude))]);
     expect(fleet.canProject).toBe(false);
-    expect(fleet.sample('a', SILENCE_LIMIT_S, OPTIONS)!.source).toBe(RECORDED);
+    expect(fleet.sample('a', SILENCE_LIMIT_S, OPTIONS)!.source).toBe(altitude > 0 ? PROJECTED : RECORDED);
     expect(fleet.sample('a', SILENCE_LIMIT_S + 1, OPTIONS)).toBeNull();
+  });
+
+  it('brings an aircraft on its approach down along its course, then stops it there', () => {
+    const track = cruise(-0.4, 51.5, 90, 70, [0], 150);
+    const fleet = new Fleet([flight('a', track)]);
+    const flown = (time: number) => {
+      const { longitude, latitude } = fleet.sample('a', time, OPTIONS)!;
+      return distanceM([track[0].longitude, track[0].latitude], [longitude, latitude]);
+    };
+    // One report gives no descent rate, so it follows the standard 3 degree slope: 150 m in 2,862 m, or 40.9 s.
+    const halfway = fleet.sample('a', 20, OPTIONS)!;
+    expect(halfway.altitudeM).toBeCloseTo(76.6, 0);
+    expect(halfway.onGround).toBe(false);
+    expect(flown(20)).toBeCloseTo(1_400, -1);
+    const down = fleet.sample('a', 60, OPTIONS)!;
+    expect(down).toMatchObject({ onGround: true, altitudeM: 0, speedMs: 0, verticalMs: 0, projectedS: 60 });
+    expect(flown(60)).toBeCloseTo(2_862, -1);
+    expect(flown(80)).toBeCloseTo(flown(60), 3);
+    expect(fleet.sample('a', 60, { ...OPTIONS, project: false })!.source).toBe(RECORDED);
+  });
+
+  it('takes the descent rate of an approach from its reports when there are two', () => {
+    const track = cruise(-0.4, 51.5, 90, 70, [0, 20], 400).map((point, i) => ({ ...point, altitude: 400 - i * 120 }));
+    const fleet = new Fleet([flight('a', track)]);
+    expect(fleet.sample('a', 40, OPTIONS)!.altitudeM).toBeCloseTo(160, 0);
+    expect(fleet.sample('a', 70, OPTIONS)!.onGround).toBe(true);
   });
 
   it('projects low aircraft that are climbing, or too slow to be on an airliner approach', () => {

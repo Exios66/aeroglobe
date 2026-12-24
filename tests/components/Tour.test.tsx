@@ -6,6 +6,7 @@ import { FeedValue } from '../../src/components/layout/feed';
 import { useGlobeApi, type GlobeApi } from '../../src/globe/globeApi';
 import { skyInsights } from '../../src/sim/insights';
 import { useFlightStore, useUiStore } from '../../src/store';
+import type { AirlineRow } from '../../src/services/staticData';
 import type { Flight } from '../../src/types/flight';
 
 const END = Date.UTC(2026, 10, 8, 18, 58, 33);
@@ -50,6 +51,18 @@ describe('tour stops', () => {
     expect(stops[1].body).toContain('Only 1 aircraft showed');
     expect(stops[2].title).toBe('The fastest aircraft, CKS579');
     expect(stops[2].body).toContain('624 kt (1,156 km/h) over the ground at 29,500 ft');
+  });
+
+  it('prefers an airline in daylight, and calls it the fastest only if it is', () => {
+    const airlines = new Map<string, AirlineRow>([['AAL', ['AAL', 'AA', 'American Airlines', 'AMERICAN']]]);
+    const american = aircraft('ab271f', { callsign: 'AAL1440', velocity: 298 });
+    const stopFor = (flights: Flight[]) => tourStops(skyInsights(flights, END, [], airlines), CONTEXT).find(({ id }) => id === 'flight')!;
+    const alone = stopFor([...FLIGHTS, american]);
+    expect(alone).toMatchObject({ flight: 'ab271f', title: 'The fastest aircraft in daylight, AAL1440' });
+    expect(alone.body).toContain('This American Airlines flight was doing 579 kt');
+    expect(stopFor([...FLIGHTS, american, aircraft('a2d023', { callsign: 'N280YB', velocity: 300 })]).title)
+      .toBe('One of the fastest aircraft in daylight, AAL1440');
+    expect(stopFor([american]).title).toBe('The fastest aircraft, AAL1440');
   });
 
   it('never says simulated tracks were observed', () => {
@@ -110,6 +123,15 @@ describe('Tour', () => {
     expect(useUiStore.getState().tourStep).toBe(0);
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(useUiStore.getState().tourStep).toBeNull();
+  });
+
+  it('leads from its last step to how it was built', () => {
+    useUiStore.setState({ tourStep: 3 });
+    show();
+    expect(screen.queryByRole('button', { name: 'How it was built' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'How it was built' }));
+    expect(useUiStore.getState()).toMatchObject({ tourStep: null, drawer: 'about' });
   });
 
   it('goes back to the whole globe when closed while following the aircraft', async () => {

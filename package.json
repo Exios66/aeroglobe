@@ -27,7 +27,8 @@
     "data:snapshot": "tsx pipeline/cli.ts snapshot",
     "geo:tz": "tsx scripts/build-timezones.ts",
     "prebuild": "tsx scripts/prepare-data.ts",
-    "build:check": "tsx scripts/check-build.ts"
+    "build:check": "tsx scripts/check-build.ts",
+    "evaluate": "tsx scripts/evaluate-projection.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

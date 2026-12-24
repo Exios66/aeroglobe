@@ -140,6 +140,18 @@
   }
 
   .tour-actions {
+    gap: 0.375rem;
     margin-top: 0.75rem;
+  }
+
+  .tour-panel .tour-actions > * {
+    padding-inline: 0.625rem;
+  }
+}
+
+/* The three buttons of the last step fill the smallest phones, where the step number shares their row. */
+@media (max-width: 349px) and (max-height: 720px) {
+  .tour-panel:has(.tour-actions > :nth-child(3)) .tour-head > p {
+    display: none;
   }
 }

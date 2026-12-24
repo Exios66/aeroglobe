@@ -8,6 +8,7 @@ import { useRestoreSharedView } from '../../hooks/useShareLink';
 import { useShortcuts } from '../../hooks/useShortcuts';
 import { useApplyTheme } from '../../hooks/useTheme';
 import { useFlightStore, useUiStore } from '../../store';
+import { AboutPanel } from '../about/AboutPanel';
 import { DisplayPanel } from '../display/DisplayPanel';
 import { FilterPanel } from '../filters/FilterPanel';
 import { FlightCard } from '../flight/FlightCard';
@@ -131,6 +132,7 @@ function Frame() {
       <FilterPanel />
       <DisplayPanel />
       <LogbookPanel />
+      <AboutPanel />
       {!(onePanel && touring) && <FlightCard />}
       <TimeScrubber />
     </div>

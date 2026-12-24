@@ -2,12 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import Fuse from 'fuse.js';
 import { useMemo } from 'react';
 import { searchFlights, shouldPollApi } from '../services/api';
-import { compileQuery, flightLabel, operatorName, type Reference } from '../search/match';
+import { compileQuery, flightLabel, operatorCode, operatorName, type Reference } from '../search/match';
 import {
-  airportTraffic, flightsNear, searchAirports, searchRoutes, toAirportHit, type AirportHit, type RouteHit,
+  airportPair, airportTraffic, flightsNear, searchAirports, searchRoutes, toAirportHit, type AirportHit, type RouteHit,
 } from '../search/places';
-import { airportCode, searchFlightIndex, toSearchResult } from '../search/routeQuery';
-import type { FlightRecord } from '../services/staticData';
+import { airportCode, parseRouteQuery, searchFlightIndex, toSearchResult } from '../search/routeQuery';
+import { recordedRoute, type FlightRecord } from '../services/staticData';
 import { useCatalogStore, useFlightStore } from '../store';
 import type { Flight, FlightSearchResult } from '../types/flight';
 import { SEARCH_DEBOUNCE_MS } from '../utils/constants';
@@ -52,6 +52,16 @@ function searchLoaded(query: string, flights: Map<string, Flight>, reference: Re
   return { best: ranks.flat().slice(0, MAX_FLIGHTS), matching };
 }
 
+/** Names to compare a misspelling with. Each of them finds something: airlines without aircraft here are left out. */
+function knownNames(flights: Iterable<Flight>, records: FlightRecord[], { airlines, airports }: Reference): string[] {
+  const codes = new Set<string | null>();
+  for (const flight of flights) codes.add(operatorCode(flight.callsign));
+  for (const record of records) codes.add(record.al);
+  const names = new Set(Array.from(airports.values(), (row) => row[3]));
+  for (const [icao, , name] of airlines.values()) if (codes.has(icao)) names.add(name);
+  return [...names];
+}
+
 /**
  * Searches the loaded aircraft, the day's flight index, and the airport and airline references;
  * with an API configured, flights come from the API instead. `airport` asks for the traffic at one
@@ -92,6 +102,7 @@ export function useSearch(query: string, airport: string | null = null) {
     return [...found, ...elsewhere].slice(0, MAX_FLIGHTS);
   }, [useApi, api.data, loaded, text, hasQuery, records, airports, airlines]);
 
+  const pair = useMemo(() => (hasQuery && !airport ? airportPair(text, airports) : null), [text, hasQuery, airport, airports]);
   const airportHits = useMemo<AirportHit[]>(
     () => (hasQuery && !airport ? searchAirports(text, airports) : []),
     [text, hasQuery, airport, airports],
@@ -121,13 +132,22 @@ export function useSearch(query: string, airport: string | null = null) {
   }, [airport, airports, airlines, records, flights]);
 
   const nothing = hasQuery && !airport && !results.length && !airportHits.length && !routes.length;
-  const names = useMemo(() => (nothing && text.length > 3
-    ? new Fuse(
-      [...new Set([...Array.from(airlines.values(), (row) => row[2]), ...Array.from(airports.values(), (row) => row[3])])],
-      { threshold: 0.3 },
-    )
-    : null), [nothing, text, airlines, airports]);
-  const suggestion = names?.search(text, { limit: 1 })[0]?.item ?? null;
+  /** The pair that was asked for, when no flight here is known to have flown it. */
+  const emptyRoute = useMemo(() => {
+    if (!nothing || !pair || useApi) return null;
+    const dayHasRoutes = records.some((record) => {
+      const { dep, arr } = recordedRoute(record);
+      return dep && arr;
+    });
+    return { ...pair, dayHasRoutes };
+  }, [nothing, pair, useApi, records]);
+  // A pair of codes is no misspelt name. Without a separator it can be one: "santorini" reads as SAN to RINI.
+  const isRoute = pair !== null || (parseRouteQuery(text) !== null && /[^a-z]/i.test(text));
+  const names = useMemo(() => (nothing && !isRoute && text.length > 3
+    ? new Fuse(knownNames(flights.values(), records, { airlines, airports }), { threshold: 0.3 })
+    : null), [nothing, isRoute, text, flights, records, airlines, airports]);
+  const nearest = names?.search(text, { limit: 1 })[0]?.item ?? null;
+  const suggestion = nearest?.toLowerCase() === text.toLowerCase() ? null : nearest;
 
   return {
     /** Flights that match the text, best first. */
@@ -140,6 +160,7 @@ export function useSearch(query: string, airport: string | null = null) {
     total: hasQuery ? total : 0,
     /** A near spelling, when nothing matched. */
     suggestion,
+    emptyRoute,
     source: useApi ? api.data?.source ?? null : 'snapshot',
     isSearching: query.trim() !== text || (useApi && api.isFetching),
     hasQuery,

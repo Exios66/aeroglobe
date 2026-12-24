@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { FlightRecord } from '../../shared/dataFormat';
 import { encodeSamples } from '../../shared/trackCodec';
 
 /** A one-hour catalog day holding one aircraft with a matching flights index entry. */
@@ -21,7 +22,7 @@ export function staticDataFixtures() {
       },
     ],
   };
-  const flights = {
+  const flights: { v: number; flights: FlightRecord[] } = {
     v: 1,
     flights: [
       {

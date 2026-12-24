@@ -1,3 +1,5 @@
+export type { AirportEnd, Catalog, CatalogDay, CatalogHour, FlightRecord } from '../shared/dataFormat';
+
 export interface TrackPoint {
   t: number;
   lat: number;
@@ -24,48 +26,3 @@ export interface SimplifyOptions {
 }
 
 export const DEFAULT_SIMPLIFY: SimplifyOptions = { minSpacingS: 20, horizM: 150, vertFt: 100 };
-
-export interface AirportEnd {
-  ap: string | null;
-  t: number;
-  conf: 'ground' | 'inferred' | 'unknown';
-}
-
-export interface FlightRecord {
-  id: string;
-  icao24: string;
-  cs: string | null;
-  r: string | null;
-  ty: string | null;
-  al: string | null;
-  dep: AirportEnd;
-  arr: AirportEnd;
-  km: number;
-  maxAltFt: number;
-  hours: number[];
-}
-
-export interface CatalogHour {
-  h: number;
-  file: string;
-  bytes: number;
-  aircraft: number;
-}
-
-export interface CatalogDay {
-  date: string;
-  source: string;
-  attribution: string;
-  featured: boolean;
-  hours: CatalogHour[];
-  flightsFile: string;
-}
-
-export interface Catalog {
-  schemaVersion: 1;
-  generatedAt: string;
-  days: CatalogDay[];
-  airportsFile: string;
-  airlinesFile: string;
-  timezonesFile: string;
-}

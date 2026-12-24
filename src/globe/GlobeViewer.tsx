@@ -70,6 +70,9 @@ export function GlobeViewer({ label = 'Globe', onKeyDown, onReady }: GlobeViewer
     }
 
     viewer.scene.globe.depthTestAgainstTerrain = false;
+    // Its star map is fetched when first drawn, in competition with the aircraft; `environment` brings its
+    // own later. The `skyBox: false` option would take the Sun and Moon away as well.
+    viewer.scene.skyBox = undefined;
     // Cesium's own click and double-click select and track entities; the app handles both.
     viewer.screenSpaceEventHandler.destroy();
 

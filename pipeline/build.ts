@@ -58,13 +58,14 @@ async function readCatalog(outDir: string): Promise<Catalog | null> {
 /** Builds one day of chunks, flights and reference data into outDir and merges it into catalog.json. */
 export async function buildDay(o: BuildOptions): Promise<Catalog> {
   if (!DATE_RE.test(o.date)) throw new Error(`invalid date '${o.date}', expected YYYY-MM-DD`);
-  const [csv, ofAirports, ofAirlines] = await Promise.all([
+  const [csv, ofAirports, ofAirlines, airlineCorrections] = await Promise.all([
     readFile(join(o.refInputsDir, 'ourairports-filtered.csv'), 'utf8'),
     readFile(join(o.refInputsDir, 'openflights-airports.dat'), 'utf8'),
     readFile(join(o.refInputsDir, 'openflights-airlines.dat'), 'utf8'),
+    readFile(join(o.refInputsDir, 'airline-corrections.csv'), 'utf8'),
   ]);
   const airports = buildAirports(csv, ofAirports);
-  const airlines = buildAirlines(ofAirlines);
+  const airlines = buildAirlines(ofAirlines, airlineCorrections);
   // Everything is computed in memory first; nothing touches outDir until the whole build succeeds.
   const pending: Array<[string, string | Buffer]> = [
     ['ref/airports.json', JSON.stringify(airports)],

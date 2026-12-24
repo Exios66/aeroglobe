@@ -4,12 +4,13 @@ import { useShareCurrentView, type ShareResult } from '../../hooks/useShareLink'
 import { useFilterStore, useUiStore, type DrawerId } from '../../store';
 import { activeFilterCount } from '../../store/filterStore';
 import { cn } from '../../utils/cn';
+import { AboutIcon } from '../about/AboutIcon';
 import { Icon, type IconName } from '../ui/Icon';
 import { Mark } from './Mark';
 
 export const REPOSITORY_URL = 'https://github.com/Exios66/aeroglobe';
 
-const DRAWERS: { id: DrawerId; label: string }[] = [
+const DRAWERS: { id: Exclude<DrawerId, 'about'>; label: string }[] = [
   { id: 'traffic', label: 'Traffic' },
   { id: 'filters', label: 'Filters' },
   { id: 'display', label: 'Display' },
@@ -23,11 +24,11 @@ const SHARE_LABEL: Record<ShareResult | 'idle', string> = {
 const ITEM = 'rail-item relative flex w-full shrink-0 flex-col items-center justify-center gap-1 py-2.5 text-[0.6875rem] leading-none transition '
   + 'focus-visible:-outline-offset-2 max-md:h-rail max-md:shrink max-md:py-0';
 
-function RailItem({ icon, label, active }: { icon: IconName; label: string; active?: boolean }) {
+function RailItem({ icon, label, active }: { icon: IconName | 'about'; label: string; active?: boolean }) {
   return (
     <>
       {active && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-accent max-md:inset-x-0 max-md:bottom-auto max-md:h-0.5 max-md:w-auto" />}
-      <Icon name={icon} size={22} />
+      {icon === 'about' ? <AboutIcon size={22} /> : <Icon name={icon} size={22} />}
       <span>{label}</span>
     </>
   );
@@ -72,6 +73,11 @@ export function Rail() {
   const filterCount = useFilterStore(activeFilterCount);
   const isMobile = useIsMobile();
 
+  const openDrawer = (id: DrawerId) => {
+    if (touring) setTourStep(null);
+    toggleDrawer(id);
+  };
+
   return (
     <nav
       aria-label="Main"
@@ -91,10 +97,7 @@ export function Rail() {
             aria-label={count > 0 ? `${label}, ${count} active` : undefined}
             aria-expanded={open}
             aria-controls={`drawer-${id}`}
-            onClick={() => {
-              if (touring) setTourStep(null);
-              toggleDrawer(id);
-            }}
+            onClick={() => openDrawer(id)}
             className={cn(ITEM, open ? 'bg-raised/70 text-ink' : 'text-muted hover:bg-raised/60 hover:text-ink')}
           >
             <RailItem icon={id} label={label} active={open} />
@@ -119,10 +122,22 @@ export function Rail() {
         <RailItem icon="tour" label="Tour" active={touring} />
       </button>
       <ShareButton />
+      {/* On phones, where the bar is full, the header holds About, and that panel links to the code. */}
       {!isMobile && (
-        <a href={REPOSITORY_URL} target="_blank" rel="noreferrer" className={cn(ITEM, 'mb-2 text-muted hover:bg-raised/60 hover:text-ink')}>
-          <RailItem icon="external" label="GitHub" />
-        </a>
+        <>
+          <button
+            type="button"
+            aria-expanded={drawer === 'about'}
+            aria-controls="drawer-about"
+            onClick={() => openDrawer('about')}
+            className={cn(ITEM, drawer === 'about' ? 'bg-raised/70 text-ink' : 'text-muted hover:bg-raised/60 hover:text-ink')}
+          >
+            <RailItem icon="about" label="About" active={drawer === 'about'} />
+          </button>
+          <a href={REPOSITORY_URL} target="_blank" rel="noreferrer" className={cn(ITEM, 'rail-code mb-2 text-muted hover:bg-raised/60 hover:text-ink')}>
+            <RailItem icon="external" label="GitHub" />
+          </a>
+        </>
       )}
     </nav>
   );

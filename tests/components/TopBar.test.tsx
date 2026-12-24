@@ -97,6 +97,21 @@ describe('status line', () => {
   });
 });
 
+describe('header', () => {
+  it('opens the About panel on phones, where the rail has no room for it', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    useUiStore.setState({ drawer: null, tourStep: 1 });
+    show();
+    const about = screen.getByRole('button', { name: 'About' });
+    expect(about).toHaveAttribute('aria-controls', 'drawer-about');
+    fireEvent.click(about);
+    expect(useUiStore.getState()).toMatchObject({ tourStep: null, drawer: 'about' });
+    expect(about).toHaveAttribute('aria-expanded', 'true');
+    vi.unstubAllGlobals();
+    useUiStore.setState({ drawer: null });
+  });
+});
+
 describe('describePicture', () => {
   const base = { stale: false, shown: 5, total: 5, loaded: 5, time: END, range: RANGE, clock: 'utc', now: END + 20_000 } as const;
 

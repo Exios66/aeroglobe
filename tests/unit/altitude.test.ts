@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALTITUDE_MAX_FT, ALTITUDE_STOPS, altitudeGradient, fleetRgb } from '../../src/theme/altitude';
 
-describe('altitude colours', () => {
+describe('altitude colors', () => {
   it('darkens every altitude on the day globe enough to read on pale ground', () => {
     const luminance = (rgb: number[]) => {
       const [r, g, b] = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
