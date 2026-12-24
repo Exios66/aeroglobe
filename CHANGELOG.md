@@ -2,6 +2,17 @@
 
 Notable changes to AeroGlobe. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- Sharp ground up close: near the ground, the satellite style shows Landsat land at 30 m per pixel instead of 500 m, so rivers, fields and city blocks can be made out. It is matched to the colors of the wider picture, and its water comes from that picture, which hides the seams between strips.
+
+### Changed
+
+- City lights are dimmer over a continent, so the aircraft above them stand out.
+- The license names Jack J. Burleson.
+
 ## 2.0.0 (December 2026)
 
 The interface, the globe and the motion model are rebuilt. The data format is unchanged. The reasons are in [the design note](docs/design/globe-and-motion.md).

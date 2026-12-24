@@ -14,7 +14,9 @@ import {
 import type { DisplaySettings } from '../store/settingsStore';
 import type { Theme } from '../hooks/useTheme';
 import { createGlowStage } from './glow';
-import { dayGrade, gradeTile, lampGrade, loadPicture, loadSky, PictureTileProvider, streetGrade, type Grade } from './pictures';
+import {
+  dayGrade, gradeTile, lampGrade, landsatTile, loadPicture, loadSky, partOfAncestor, PictureTileProvider, seaTiles, streetGrade,
+} from './pictures';
 import { CanvasTileProvider, createTileCanvas, drawTile, graticule, loadWorld, VectorTileProvider, type VectorLayer, type WorldGeometry } from './vectorTiles';
 
 /** Everything that is not traffic: imagery, vector coastlines, light, atmosphere, stars, glow. */
@@ -31,17 +33,18 @@ export interface GlobeCredit {
 
 const NATURAL_EARTH: GlobeCredit = { label: 'Natural Earth', href: 'https://www.naturalearthdata.com/' };
 const NASA: GlobeCredit = { label: 'NASA Earth Observatory', href: 'https://earthobservatory.nasa.gov/' };
+const LANDSAT: GlobeCredit = { label: 'Landsat, NASA and USGS', href: 'https://landsat.gsfc.nasa.gov/' };
 const OSM: GlobeCredit = { label: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright' };
 
 /** Who made the imagery and outlines on the globe with these settings. */
 export function globeCredits(settings: Pick<DisplaySettings, 'globeStyle' | 'borders'>): GlobeCredit[] {
   if (settings.globeStyle === 'chart') return [NATURAL_EARTH];
   if (settings.globeStyle === 'street') return [OSM, NASA];
-  return settings.borders ? [NASA, NATURAL_EARTH] : [NASA];
+  return settings.borders ? [NASA, LANDSAT, NATURAL_EARTH] : [NASA, LANDSAT];
 }
 
 /** Drawn from the bottom up in this order, always beneath layers added by anyone else. */
-const SLOTS = ['day', 'dayDetail', 'night', 'nightDetail', 'chart', 'street', 'lines', 'graticule'] as const;
+const SLOTS = ['day', 'dayDetail', 'dayClose', 'night', 'nightDetail', 'chart', 'street', 'lines', 'graticule'] as const;
 type Slot = (typeof SLOTS)[number];
 
 /** Adjustments the globe shader makes to a layer. */
@@ -61,7 +64,7 @@ export const PLAIN: LayerLook = { brightness: 1, contrast: 1, saturation: 1, hue
 const LAMP_LIFT = 4.8;
 
 /** Lamps show in full from the first height up, and at the least strength from the second down. */
-const LAMPS_FULL_FROM_M = 1_500_000;
+const LAMPS_FULL_FROM_M = 9_000_000;
 const LAMPS_FAINT_BELOW_M = 100_000;
 const LAMPS_FAINT = 0.1;
 
@@ -259,6 +262,19 @@ const DETAIL = {
 };
 const DETAIL_TERRAIN_LEVEL = 4;
 
+/** The deepest level of those tiles. */
+const DETAIL_LEVEL = 8;
+
+/**
+ * NASA and the USGS's Landsat picture of the land in 2000, with 30 m pixels. It takes over where the
+ * 500 m picture runs out: Cesium pairs each terrain level with the imagery level after it.
+ */
+const CLOSE = {
+  url: `${GIBS}/Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual/default/2000-12-01/GoogleMapsCompatible_Level12/{z}/{y}/{x}.jpeg`,
+  maximumLevel: 12,
+  terrainLevel: DETAIL_LEVEL,
+};
+
 /**
  * Columns left dark at the date line, on the eastern edge of NASA's daytime tiles: one at tile
  * level 5, and twice as many at each level after it.
@@ -268,7 +284,7 @@ export function blankEast(x: number, level: number): number {
 }
 
 /** Lamps in the bundled night picture reach about half brightness; in NASA's tiles, nearly full. */
-const LAMP_GAIN = { night: 1, nightDetail: 0.5 };
+const LAMP_GAIN = { night: 1, nightDetail: 0.4 };
 
 /** Failed tiles in a row after which a map server is taken to be out of reach. */
 const MAX_FAILURES = 4;
@@ -416,8 +432,10 @@ export function createEnvironment(viewer: Viewer): Environment {
       .catch(() => console.warn('Coastlines failed to load.'));
   };
 
+  type Finish = (tile: ImageBitmap, x: number, y: number, level: number) => ImageData | Promise<ImageData>;
+
   /** Tiles from a public server, removed for good if the server cannot be reached. */
-  const remote = (slot: Slot, provider: UrlTemplateImageryProvider, grade?: Grade): ImageryProvider => {
+  const remote = (slot: Slot, provider: UrlTemplateImageryProvider, finish: Finish): ImageryProvider => {
     let failures = 0;
     const request = provider.requestImage.bind(provider);
     provider.requestImage = (...args) => {
@@ -425,7 +443,7 @@ export function createEnvironment(viewer: Viewer): Environment {
       return image?.then((loaded) => {
         failures = 0;
         // Cesium uploads ImageData as readily as the element types it declares.
-        return grade ? gradeTile(loaded, grade, slot === 'dayDetail' ? blankEast(args[0], args[2]) : 0) as unknown as ImageBitmap : loaded;
+        return finish(loaded as ImageBitmap, args[0], args[1], args[2]) as unknown as ImageBitmap;
       });
     };
     provider.errorEvent.addEventListener(() => {
@@ -471,20 +489,39 @@ export function createEnvironment(viewer: Viewer): Environment {
     const night = pictures.get('night');
     if (day) place('day', theme, () => new PictureTileProvider(day, dayGrade(theme), requestRender));
     if (night) place('night', 'night', () => new PictureTileProvider(night, lampGrade(LAMP_GAIN.night), requestRender));
-    const detail = (slot: 'dayDetail' | 'nightDetail', key: string, grade: Grade) => {
+    const detail = (slot: 'dayDetail' | 'nightDetail', key: string, finish: Finish) => {
       if (unreachable.has(slot)) return;
       place(
         slot,
         key,
-        () => remote(slot, new UrlTemplateImageryProvider({ url: DETAIL[slot], maximumLevel: 8 }), grade),
+        () => remote(slot, new UrlTemplateImageryProvider({ url: DETAIL[slot], maximumLevel: DETAIL_LEVEL }), finish),
         { minimumTerrainLevel: DETAIL_TERRAIN_LEVEL },
       );
     };
-    if (satellite && day) detail('dayDetail', theme, dayGrade(theme));
-    if (lit && night) detail('nightDetail', 'night', lampGrade(LAMP_GAIN.nightDetail));
+    if (satellite && day) {
+      const grade = dayGrade(theme);
+      detail('dayDetail', theme, (tile, x, _, level) => gradeTile(tile, grade, blankEast(x, level)));
+      if (!unreachable.has('dayClose')) {
+        place('dayClose', theme, () => {
+          const { url, maximumLevel } = CLOSE;
+          const seaOf = seaTiles((x, y, level) => DETAIL.dayDetail.replace('{z}', `${level}`).replace('{y}', `${y}`).replace('{x}', `${x}`), theme);
+          return remote('dayClose', new UrlTemplateImageryProvider({ url, maximumLevel }), async (tile, x, y, level) => {
+            // Near the poles, where the map projection is stretched, a level the sea has too will do.
+            const levels = Math.max(0, level - DETAIL_LEVEL);
+            const sea = await seaOf(x >> levels, y >> levels, level - levels);
+            return landsatTile(tile, sea, partOfAncestor(x, y, levels, sea?.width ?? 0), theme);
+          });
+        }, { minimumTerrainLevel: CLOSE.terrainLevel });
+      }
+    }
+    if (lit && night) {
+      const grade = lampGrade(LAMP_GAIN.nightDetail);
+      detail('nightDetail', 'night', (tile) => gradeTile(tile, grade));
+    }
     if (street && !unreachable.has('street')) {
+      const grade = streetGrade(theme);
       place('street', theme, () => (
-        remote('street', new OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' }), streetGrade(theme))
+        remote('street', new OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' }), (tile) => gradeTile(tile, grade))
       ));
     }
     if (world) {
@@ -521,6 +558,7 @@ export function createEnvironment(viewer: Viewer): Environment {
 
     toggle('day', !chart);
     toggle('dayDetail', satellite && !chart);
+    toggle('dayClose', satellite && !chart);
     toggle('night', lit && !chart);
     toggle('nightDetail', lit && !chart);
     toggle('chart', chart);
@@ -530,7 +568,7 @@ export function createEnvironment(viewer: Viewer): Environment {
 
     // The air brightens what is under it; without it the picture is lifted to match.
     const lift = settings.atmosphere && satellite ? 1 : 1.5;
-    for (const slot of ['day', 'dayDetail'] as const) style(slot, { ...PLAIN, brightness: lift });
+    for (const slot of ['day', 'dayDetail', 'dayClose'] as const) style(slot, { ...PLAIN, brightness: lift });
     for (const slot of ['night', 'nightDetail'] as const) style(slot, { ...PLAIN, brightness: LAMP_LIFT, dayAlpha: 0 });
     style('lines', lit ? LIT_OUTLINES : PLAIN);
     style('graticule', lit ? LIT_OVERLAY : PLAIN);

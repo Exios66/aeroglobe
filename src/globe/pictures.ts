@@ -30,27 +30,111 @@ const DAY: Record<Theme, DayPalette> = {
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
+/** Land in a daylight picture: muted, tinted and dimmed, so that the aircraft carry the colour. Returns one channel. */
+function landTone(theme: Theme): (own: number, luma: number, channel: number) => number {
+  const { saturation, tint, gain, gamma } = DAY[theme];
+  const tone = Float32Array.from({ length: 256 }, (_, value) => 255 * gain * (value / 255) ** gamma);
+  return (own, luma, channel) => tone[Math.min(255, Math.max(0, Math.round(luma + (own - luma) * saturation)))] * tint[channel];
+}
+
+/** How surely a pixel of the Blue Marble is water. Seas are blue in it and lakes nearly black, darker than any land. */
+function marbleWater(r: number, g: number, b: number): number {
+  const warmest = Math.max(r, g);
+  return Math.max(clamp01((b - warmest * 1.12) / (b * 0.22 + 2)), clamp01((15 - warmest) / 6));
+}
+
 /** Grades a daylight picture: water is remapped to the theme's blues, land is muted and tinted. */
 export function dayGrade(theme: Theme): Grade {
-  const { deep, shelf, saturation, tint, gain, gamma } = DAY[theme];
-  const tone = Float32Array.from({ length: 256 }, (_, value) => 255 * gain * (value / 255) ** gamma);
+  const { deep, shelf } = DAY[theme];
+  const land = landTone(theme);
   return (pixels) => {
     for (let i = 0; i < pixels.length; i += 4) {
       const r = pixels[i];
       const g = pixels[i + 1];
       const b = pixels[i + 2];
-      const warmest = Math.max(r, g);
-      // Seas are blue in these pictures and lakes nearly black, darker than any land.
-      const water = Math.max(clamp01((b - warmest * 1.12) / (b * 0.22 + 2)), clamp01((15 - warmest) / 6));
+      const water = marbleWater(r, g, b);
       const depth = clamp01((b - 48) / 95);
       const luma = 0.3 * r + 0.59 * g + 0.11 * b;
       for (let c = 0; c < 3; c++) {
-        const own = c === 0 ? r : c === 1 ? g : b;
-        const land = tone[Math.min(255, Math.max(0, Math.round(luma + (own - luma) * saturation)))] * tint[c];
+        const ground = land(c === 0 ? r : c === 1 ? g : b, luma, c);
         const sea = deep[c] + (shelf[c] - deep[c]) * depth;
-        pixels[i + c] = land + (sea - land) * water;
+        pixels[i + c] = ground + (sea - ground) * water;
       }
     }
+  };
+}
+
+/**
+ * Per channel, the curve that turns Landsat's colours into the Blue Marble's, so that one picture can
+ * replace the other without a jump. Fitted to 793 patches of land in 16 regions; half the patches
+ * land within 8 levels out of 255.
+ */
+const LANDSAT_CURVE = [
+  { gain: 0.717, gamma: 1.157 },
+  { gain: 0.777, gamma: 1.315 },
+  { gain: 0.597, gamma: 1.211 },
+] as const;
+const LANDSAT_TONE = LANDSAT_CURVE.map(({ gain, gamma }) => (
+  Float32Array.from({ length: 256 }, (_, value) => 255 * gain * (value / 255) ** gamma)
+));
+
+/**
+ * How surely a Landsat pixel is water. Water returns next to no red, and is either nearly black or has
+ * some blue in it, which forest and slopes in shade have not. Silty water returns more red, but is
+ * bluer than plants and darker than snow in shade.
+ */
+export function landsatWater(r: number, g: number, b: number): number {
+  const brightest = Math.max(g, b);
+  const red = r / (brightest + 6);
+  const blue = b / (g + 1);
+  const clear = clamp01((0.44 - red) / 0.16) * Math.max(clamp01((blue - 0.38) / 0.16), clamp01((30 - brightest) / 6));
+  const silty = clamp01((0.74 - red) / 0.1) * clamp01((blue - 0.62) / 0.08) * clamp01((115 - brightest) / 20);
+  return Math.max(clear, silty);
+}
+
+/**
+ * Grades Landsat land in place and lays it over `sea`, a graded picture of the water of the same size.
+ * Landsat's own water is left out: it was photographed in strips on different days, and the strips show.
+ * `atSea` is opaque where the Blue Marble has water. There, pixels too dark to have a colour and bluish
+ * haze are water as well, while inland they are shadow and snow.
+ */
+export function landsatGrade(theme: Theme): (pixels: Uint8ClampedArray, sea: Uint8ClampedArray, atSea?: Uint8ClampedArray) => void {
+  const land = landTone(theme);
+  return (pixels, sea, atSea) => {
+    for (let i = 0; i < pixels.length; i += 4) {
+      const red = pixels[i];
+      const green = pixels[i + 1];
+      const blue = pixels[i + 2];
+      let water = landsatWater(red, green, blue);
+      if (atSea && atSea[i + 3] > 0) {
+        const dark = clamp01((64 - Math.max(red, green, blue)) / 16);
+        const hazy = clamp01((blue / Math.max(1, red, green) - 1.04) / 0.08);
+        water = Math.max(water, Math.max(dark, hazy) * (atSea[i + 3] / 255));
+      }
+      const r = LANDSAT_TONE[0][red];
+      const g = LANDSAT_TONE[1][green];
+      const b = LANDSAT_TONE[2][blue];
+      const luma = 0.3 * r + 0.59 * g + 0.11 * b;
+      for (let c = 0; c < 3; c++) {
+        const ground = land(c === 0 ? r : c === 1 ? g : b, luma, c);
+        pixels[i + c] = ground + (sea[i + c] - ground) * water;
+      }
+    }
+  };
+}
+
+/** Keeps only the water of a Blue Marble picture, graded, on transparency. */
+export function seaGrade(theme: Theme): Grade {
+  const day = dayGrade(theme);
+  return (pixels) => {
+    const alpha = new Uint8Array(pixels.length / 4);
+    for (let i = 0; i < alpha.length; i++) {
+      // Nearly black is a lake, or the gap at the date line: both take the plain colour underneath.
+      const lit = Math.max(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]) >= 15;
+      alpha[i] = lit && marbleWater(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]) > 0.9 ? 255 : 0;
+    }
+    day(pixels);
+    for (let i = 0; i < alpha.length; i++) pixels[i * 4 + 3] = alpha[i];
   };
 }
 
@@ -143,6 +227,74 @@ export class PictureTileProvider extends CanvasTileProvider {
       onTile,
     });
   }
+}
+
+/** The part of a map tile's ancestor, `levels` above it, that covers the tile, in pixels of the ancestor. */
+export function partOfAncestor(x: number, y: number, levels: number, size: number): { left: number; top: number; side: number } {
+  const across = 2 ** levels;
+  const side = size / across;
+  return { left: (x % across) * side, top: (y % across) * side, side };
+}
+
+/** Sizes, in pixels, that the water is shrunk to so that its colour runs on over the land beside it. */
+const SEA_SPREAD = [4, 16, 64];
+
+/** Joins one Landsat tile with the water of the Blue Marble tile above it, or with plain water if that is missing. */
+export function landsatTile(
+  image: ImageBitmap | HTMLImageElement | HTMLCanvasElement,
+  sea: HTMLCanvasElement | null,
+  part: { left: number; top: number; side: number },
+  theme: Theme,
+): ImageData {
+  const { width, height } = image;
+  const land = gradeTile(image, () => undefined);
+  const [, ctx] = createTileCanvas(width, true);
+  const [r, g, b] = DAY[theme].deep;
+  ctx.fillStyle = `rgb(${r} ${g} ${b})`;
+  ctx.fillRect(0, 0, width, height);
+  let atSea: Uint8ClampedArray | undefined;
+  if (sea) {
+    const [, sharp] = createTileCanvas(width, true);
+    sharp.drawImage(sea, part.left, part.top, part.side, part.side, 0, 0, width, height);
+    atSea = sharp.getImageData(0, 0, width, height).data;
+    ctx.imageSmoothingQuality = 'high';
+    for (const size of SEA_SPREAD) {
+      const [small, shrink] = createTileCanvas(size);
+      shrink.imageSmoothingQuality = 'high';
+      shrink.drawImage(sea, part.left, part.top, part.side, part.side, 0, 0, size, size);
+      ctx.drawImage(small, 0, 0, width, height);
+    }
+  }
+  landsatGrade(theme)(land.data, ctx.getImageData(0, 0, width, height).data, atSea);
+  return land;
+}
+
+const MAX_SEA_TILES = 24;
+
+/** Fetches Blue Marble tiles and keeps the water of the last few. */
+export function seaTiles(
+  url: (x: number, y: number, level: number) => string,
+  theme: Theme,
+): (x: number, y: number, level: number) => Promise<HTMLCanvasElement | null> {
+  const kept = new Map<string, Promise<HTMLCanvasElement | null>>();
+  const grade = seaGrade(theme);
+  return (x, y, level) => {
+    const key = `${level}/${x}/${y}`;
+    const known = kept.get(key);
+    if (known) return known;
+    const tile = loadPicture(url(x, y, level)).then((picture) => {
+      const [canvas, ctx] = createTileCanvas(picture.width, true);
+      ctx.drawImage(picture, 0, 0);
+      picture.close();
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      grade(pixels.data);
+      ctx.putImageData(pixels, 0, 0);
+      return canvas;
+    }).catch(() => null);
+    kept.set(key, tile);
+    if (kept.size > MAX_SEA_TILES) kept.delete(kept.keys().next().value as string);
+    return tile;
+  };
 }
 
 /** Grades one tile fetched from a server. Bitmaps from Cesium arrive upside down, ready for WebGL. */
