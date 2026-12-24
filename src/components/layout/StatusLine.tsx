@@ -21,7 +21,8 @@ function describeMissing({ part, value }: MissingFromLink): string {
 function heardIn(flights: Iterable<Flight>, range: TimeWindow | null): number {
   let heard = 0;
   for (const { track, lastContact } of flights) {
-    const within = (seconds: number) => !range || (seconds * 1000 >= range.start && seconds * 1000 <= range.recordedEnd);
+    const within = (seconds: number) => !range || (seconds * 1000 >= range.start
+      && (range.endsAtHour ? seconds * 1000 < range.recordedEnd : seconds * 1000 <= range.recordedEnd));
     if (track?.length ? track.some((point) => within(point.timestamp)) : within(lastContact)) heard += 1;
   }
   return heard;

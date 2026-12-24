@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { carryDay, replaceDir } from '../pipeline/carry';
+import { carryDay, hasRecording, replaceDir } from '../pipeline/carry';
 import { decodeHour } from '../shared/trackCodec';
 import { latestDay, selectHour, type Catalog } from '../src/services/staticData';
 
@@ -53,6 +53,10 @@ try {
   const keep = async () => {
     const kept = await carryDay(OUT, data, RECORDINGS);
     if (kept) console.log(`Kept the recording of ${kept}.`);
+    else if (await hasRecording(OUT, RECORDINGS)) {
+      throw new Error(`${OUT} has a recording that would be lost: it is in an older format, lacks files, or has the sample day's date. `
+        + 'Move it elsewhere, or build with DATA_SOURCE=fixtures to replace it.');
+    }
     return kept;
   };
   let recording = source === 'recorded' || source === 'sample' ? await keep() : null;

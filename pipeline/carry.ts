@@ -34,6 +34,12 @@ export async function carryDay(from: string, into: string, sources: readonly str
   return day.date;
 }
 
+/** Whether a data directory of any format version holds aircraft from one of the sources. */
+export async function hasRecording(dir: string, sources: readonly string[]): Promise<boolean> {
+  const days = (await readCatalog(dir))?.days ?? [];
+  return days.some((day) => sources.includes(day.source) && day.hours?.some((hour) => hour.aircraft > 0));
+}
+
 /** Puts a copy of `source` in place of `target` in one rename, so a reader never sees half a directory. */
 export async function replaceDir(source: string, target: string): Promise<void> {
   const path = resolve(target);

@@ -32,17 +32,17 @@ The public site shows 22 December 2026, made with the second command below. A da
 
 ```bash
 npm run data:tz        # once: time-zone polygons
-npm run data:build -- --date 2026-10-12 --source adsblol --out data-out --work-dir data-work --tz pipeline/inputs/cache/timezones.geojson
+npm run data:build -- --date 2026-12-22 --source adsblol --out data-out --work-dir data-work --tz pipeline/inputs/cache/timezones.geojson
 npm run data:check
 npm run data:publish   # replaces the `data` branch with one commit
 ```
 
 - Downloads go to `--work-dir`, or to the system's temporary folder. A failed build keeps them, so running it again resumes.
-- With `--archive <folder>` the build reads the parts of a day that you already downloaded, instead of fetching them.
-- To show the day in the app, copy the output to `public/data/` and build with `DATA_SOURCE=sample`, which adds the simulated day beside it.
+- With `--archive <folder>` the build reads the parts of a day that you already downloaded, instead of fetching them. The folder must be outside `--work-dir`, which is emptied.
+- To show the day in the app, copy the output to `public/data/` and build with `DATA_SOURCE=sample`, which adds the simulated day beside it. The build stops if that would lose a recording, for example one in an older format.
 - `data:pull` brings the published `data` branch to a new machine. It starts an empty folder if that branch does not exist, and refuses a folder that already has files.
 - `data:publish` force-pushes the `data` branch only.
-- To use a published day, set `VITE_DATA_BASE_URL` to its address when building the app.
+- To use a published day, set `VITE_DATA_BASE_URL` to its address when building the app. An app reads one format version only, so publish data in a new version at a new address, and keep the old one until the new app is live.
 - If memory runs out, raise `--max-old-space-size` in `package.json`. A `GITHUB_TOKEN` raises the GitHub API limit.
 
 adsb.lol data must be credited as "© adsb.lol contributors, ODbL".

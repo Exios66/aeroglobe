@@ -121,6 +121,13 @@ describe('segmentFlights', () => {
     expect(flights.map(({ dep, arr }) => [dep.conf, arr.conf])).toEqual([['unknown', 'unknown'], ['unknown', 'unknown']]);
   });
 
+  it('judges a silence by the rounded speeds that the app reads', () => {
+    // 58.4 kt is just above the slowest flying speed and the 58 kt in the hour file just below it.
+    const slow = (t: number, lon: number) => ({ ...point(t, 9000), lat: 0, lon, gsKt: 58.4 });
+    const { flights } = segmentFlights(track([slow(3000, 0), slow(12_000, 2.4)]), FIXTURE_DATE, noAirports, new Set());
+    expect(flights).toHaveLength(2);
+  });
+
   it('groundonly: no flights, all points -1', () => {
     const { flights, flightOf } = seg('groundonly');
     expect(flights).toHaveLength(0);

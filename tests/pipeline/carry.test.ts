@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { carryDay, replaceDir } from '../../pipeline/carry';
+import { carryDay, hasRecording, replaceDir } from '../../pipeline/carry';
 import type { Catalog, CatalogDay } from '../../pipeline/types';
 
 let root: string;
@@ -69,6 +69,20 @@ describe('carryDay', () => {
     const before = await catalogOf(into());
     expect(await carryDay(from(), into(), ['opensky'])).toBeNull();
     expect(await catalogOf(into())).toEqual(before);
+  });
+});
+
+describe('hasRecording', () => {
+  it('finds a recording that cannot be carried over, and no sample day, empty day or missing folder', async () => {
+    const sources = ['adsblol', 'opensky'];
+    expect(await hasRecording(from(), sources)).toBe(false);
+    expect(await hasRecording(into(), sources)).toBe(false);
+    await dataDir(from(), [{ date: '2026-11-08', source: 'opensky', aircraft: 0 }]);
+    expect(await hasRecording(from(), sources)).toBe(false);
+    await dataDir(from(), [{ date: '2026-10-12', source: 'adsblol' }]);
+    await put(join(from(), 'catalog.json'), JSON.stringify({ ...await catalogOf(from()), schemaVersion: 1 }));
+    expect(await carryDay(from(), into(), sources)).toBeNull();
+    expect(await hasRecording(from(), sources)).toBe(true);
   });
 });
 

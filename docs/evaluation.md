@@ -1,8 +1,8 @@
 # How accurate is the projection?
 
-Past the last report the app carries each aircraft onward for up to an hour. This test asks how far from the truth that puts them.
+Past the last report the app carries each aircraft onward for up to an hour. This test asks how far from the truth that puts them. All times ahead are counted from each aircraft's last report, which is up to 30 seconds before the cut.
 
-**Result.** With the recording of 22 December 2026 cut at 16:00 UTC, half of the aircraft were within **143 m of their real position after a minute, 1.5 km after 5 minutes and 105 km after an hour**. Leaving them where they were last heard would be off by 12 km, 62 km and 769 km. Flying straight on at constant speed does as well as the model: its median is slightly lower in the first minutes and the same after that.
+**Result.** With the recording of 22 December 2026 cut at 16:00 UTC, half of the aircraft were within **143 m of their real position a minute after their last report, 1.5 km after 5 minutes and 105 km after an hour**. Leaving them where they were last heard would be off by 12 km, 62 km and 769 km. Flying straight on at constant speed does as well as the model: its median is slightly lower in the first minutes and the same after that.
 
 So the projection is good for a few minutes. After that it shows roughly where traffic is heading, not where an aircraft is. Its turns, descents and approaches make the picture more plausible, but they do not make the position more accurate.
 
@@ -10,7 +10,7 @@ So the projection is good for a few minutes. After that it shows roughly where t
 
 The test uses the raw traces of a full day from [adsb.lol](https://adsb.lol), not the published files, which leave out reports on straight stretches.
 
-At a chosen instant the recording is cut, as if it had stopped there. Every aircraft that was flying and had just been heard gets its reports up to that moment, thinned the way the pipeline thins them. The app's own motion model then says where it is 30 seconds to an hour later, and the error is the distance along the ground to where the raw reports put it. Two simple methods are scored on the same aircraft:
+At a chosen instant the recording is cut, as if it had stopped there. Every aircraft that was flying and had just been heard gets its reports up to that moment, thinned the way the pipeline thins them. The app's own motion model then says where it is 30 seconds to an hour after its last report, and the error is the distance along the ground to where the raw reports put it. Two simple methods are scored on the same aircraft:
 
 - **Straight on:** it carries on along a great circle at its last reported speed and heading.
 - **Held still:** it stays where it was last heard.

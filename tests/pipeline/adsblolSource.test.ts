@@ -87,8 +87,7 @@ describe('adsblolSource', () => {
   });
 
   it('reads parts from a folder without asking GitHub, and leaves them there', async () => {
-    const archive = join(dir, 'archive');
-    await mkdir(archive);
+    const archive = await mkdtemp(join(tmpdir(), 'aeroglobe-archive-'));
     for (const [name, body] of [[`${tag}.tar.ab`, 'second'], [`${tag}.tar.aa`, 'first '], ['v2026.10.11-planes-readsb-prod-0.tar.aa', 'other day'], ['notes.txt', '']]) {
       await writeFile(join(archive, name), body);
     }
@@ -98,15 +97,20 @@ describe('adsblolSource', () => {
     expect(Buffer.concat(fed).toString()).toBe('first second');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await readdir(archive)).toHaveLength(4);
+    await rm(archive, { recursive: true });
   });
 
   it('refuses a folder without the date, or with two archives of it', async () => {
-    const read = () => adsblolSource(dir, dir).traces(date)[Symbol.asyncIterator]().next();
+    const read = () => adsblolSource(join(dir, 'work'), dir).traces(date)[Symbol.asyncIterator]().next();
     await expect(read()).rejects.toThrow('has no v2026.10.12-*.tar files');
     await writeFile(join(dir, `${tag}.tar.aa`), 'a');
     await writeFile(join(dir, 'v2026.10.12-planes-readsb-staging-0.tar.aa'), 'b');
     await expect(read()).rejects.toThrow('more than one archive');
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['', 'x', 'parts'])('refuses an archive in the work directory, which is emptied: %j', (name) => {
+    expect(() => adsblolSource(dir, join(dir, name))).toThrow('is inside the work directory');
   });
 
   it('finds a matching release on a later page and feeds split parts in name order', async () => {

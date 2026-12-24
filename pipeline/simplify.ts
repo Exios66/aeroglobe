@@ -99,10 +99,26 @@ export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, ancho
     if (anchor?.(pts[i]!)) keep[i] = 1;
   }
 
-  // Iterative RDP between every pair of consecutive anchors.
+  keepWithinTolerance(pts, keep, opts);
+  let added = false;
+  for (let i = 1, last = 0; i < n; i++) {
+    // An aircraft on the ground at both ends of a silence was parked, whether it said so or not.
+    if (keep[i]) last = i;
+    else if (!pts[i]!.ground && pts[i + 1]!.t - pts[last]!.t > KEEP_EVERY_S) {
+      keep[last = i] = 1;
+      added = true;
+    }
+  }
+  // A point added inside a segment moves the line that the others there were measured from.
+  if (added) keepWithinTolerance(pts, keep, opts);
+  return pts.filter((_, i) => keep[i]);
+}
+
+/** Iterative RDP between every pair of consecutive kept points: marks more of them until the rest are within tolerance. */
+function keepWithinTolerance(pts: TrackPoint[], keep: Uint8Array, opts: SimplifyOptions): void {
   const stack: Array<[number, number]> = [];
   let prev = 0;
-  for (let i = 1; i < n; i++) {
+  for (let i = 1; i < pts.length; i++) {
     if (!keep[i]) continue;
     if (i - prev > 1) stack.push([prev, i]);
     prev = i;
@@ -124,10 +140,4 @@ export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, ancho
     if (worstIdx - lo > 1) stack.push([lo, worstIdx]);
     if (hi - worstIdx > 1) stack.push([worstIdx, hi]);
   }
-  for (let i = 1, last = 0; i < n; i++) {
-    // An aircraft on the ground at both ends of a silence was parked, whether it said so or not.
-    if (keep[i]) last = i;
-    else if (!pts[i]!.ground && pts[i + 1]!.t - pts[last]!.t > KEEP_EVERY_S) keep[last = i] = 1;
-  }
-  return pts.filter((_, i) => keep[i]);
 }

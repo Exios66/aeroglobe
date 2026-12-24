@@ -446,9 +446,9 @@ describe('timeWindow', () => {
     const hour = 3_600;
     const reaching = new Fleet([flight('a', cruise(0, 0, 90, 250, [23 * hour - 50, 23.5 * hour, 24 * hour + 40]))]);
     const [start, end] = [23 * hour * 1_000, 24 * hour * 1_000];
-    expect(timeWindow(reaching, true, 24)).toEqual({ start, recordedEnd: end, end });
+    expect(timeWindow(reaching, true, 24)).toEqual({ start, recordedEnd: end, end, endsAtHour: true });
     const day = 1_791_763_200;
     const exact = new Fleet([flight('a', cruise(0, 0, 90, 250, [day + 7 * hour, day + 8 * hour]))]);
-    expect(timeWindow(exact, true, 8)).toEqual({ start: (day + 7 * hour) * 1_000, recordedEnd: (day + 8 * hour) * 1_000, end: (day + 8 * hour) * 1_000 });
+    expect(timeWindow(exact, true, 8)).toEqual({ start: (day + 7 * hour) * 1_000, recordedEnd: (day + 8 * hour) * 1_000, end: (day + 8 * hour) * 1_000, endsAtHour: true });
   });
 });

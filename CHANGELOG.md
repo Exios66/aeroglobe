@@ -18,7 +18,7 @@ Notable changes to AeroGlobe. The format follows [Keep a Changelog](https://keep
 - A projected turn fades over 10 seconds instead of 45, which the evaluation showed to be closer to what aircraft do.
 - The data format is version 2: hour files are about a quarter smaller at the same accuracy, and the flight index is half the size. Data made by an earlier version must be built again.
 - An hour file may be up to 3 MB compressed.
-- `npm run build` keeps the recording in `public/data/` unless `DATA_SOURCE=snapshot` asks for a new one.
+- `npm run build` keeps the recording in `public/data/` unless `DATA_SOURCE=snapshot` asks for a new one. It stops, instead of replacing it with the sample day, if that recording cannot be kept.
 - The tour follows a flight that stays in range, and the header says how many aircraft were heard in the loaded hour.
 - The introduction and the tour place aircraft along great circles, as the globe does, and not on straight lines between coordinates.
 - City lights are dimmer over a continent, so the aircraft above them stand out.

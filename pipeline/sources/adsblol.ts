@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseTraceFile, type ReadsbTrace } from '../readsb';
@@ -223,9 +223,13 @@ async function localParts(date: string, dir: string): Promise<string[]> {
 
 /**
  * Creates a source that reads adsb.lol traces on iteration, using workDir for downloaded archive parts and extraction.
- * With archiveDir, the parts are read from there, without asking GitHub, and left in place.
+ * With archiveDir, the parts are read from there, without asking GitHub, and left in place. It must be outside workDir.
  */
 export function adsblolSource(workDir: string, archiveDir?: string): TraceSource {
+  const toArchive = archiveDir ? relative(resolve(workDir), resolve(archiveDir)) : '..';
+  if (!toArchive.startsWith('..') && !isAbsolute(toArchive)) {
+    throw new Error(`--archive ${archiveDir} is inside the work directory ${workDir}, which is emptied. Choose another --work-dir`);
+  }
   return {
     name: 'adsblol',
     attribution: '© adsb.lol contributors, ODbL',

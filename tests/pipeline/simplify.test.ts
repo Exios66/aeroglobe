@@ -78,6 +78,11 @@ describe('simplifyTrack', () => {
     expect(ts).toContain(20 * 30);
   });
 
+  it('stays within tolerance of what it drops after keeping a point for its time', () => {
+    const pts = [[0, 10_000], [480, 10_090], [500, 9_910], [960, 10_000]].map(([t, altFt]) => pt(t, 0, t / 10_000, altFt));
+    expect(simplifyTrack(pts, DEFAULT_SIMPLIFY)).toEqual(pts);
+  });
+
   it('returns short inputs unchanged', () => {
     expect(simplifyTrack([], DEFAULT_SIMPLIFY)).toEqual([]);
     const one = [pt(0, 1, 1)];

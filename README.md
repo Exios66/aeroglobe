@@ -19,9 +19,9 @@ Pick an aircraft and fly behind it, or let a motion model carry the whole sky fo
 | | |
 | --- | --- |
 | **Data** | A full day of real traffic: 54,860 aircraft recorded in flight by adsb.lol on 22 December 2026 |
-| **Accuracy** | When the recording is cut off, half of the aircraft are within 143 m of their real position a minute later and within 1.5 km after 5 minutes. After an hour it is 105 km. That matches flying straight on ([how it was measured](docs/evaluation.md)) |
+| **Accuracy** | When the recording is cut off, half of the aircraft are within 143 m of their real position a minute after their last report and within 1.5 km after 5 minutes. After an hour it is 105 km. That matches flying straight on ([how it was measured](docs/evaluation.md)) |
 | **Hosting** | Static files only: no server, database or API key |
-| **Tests** | 1,125 automated tests in 91 files, all passing on 24 December 2026 |
+| **Tests** | 1,132 automated tests in 91 files, all passing on 24 December 2026 |
 | **Built with** | TypeScript, React, CesiumJS, WebGL, Node.js, Vitest |
 
 This is a recording, not a live feed. Projected and simulated traffic is always labeled as such.

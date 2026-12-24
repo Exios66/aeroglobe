@@ -1,4 +1,5 @@
 import { flewAcross } from '../shared/gaps';
+import { quantise } from '../shared/trackCodec';
 import type { AirportIndex } from './airportIndex';
 import { haversineKm } from './geo';
 import type { AirportEnd, FlightRecord, RawTrack, TrackPoint } from './types';
@@ -15,8 +16,9 @@ const LOOKUP_KM = 5;
 const LOW_FT = 3000;
 const MS_PER_KT = 0.514444;
 
-/** Whether an aircraft in the air at both points flew from one to the other. */
-export function flown(a: TrackPoint, b: TrackPoint): boolean {
+/** Whether an aircraft in the air at both points flew from one to the other, judged by the rounded values that the app will read. */
+export function flown(from: TrackPoint, to: TrackPoint): boolean {
+  const [a, b] = [quantise(from), quantise(to)];
   return flewAcross(haversineKm(a.lat, a.lon, b.lat, b.lon) * 1000, b.t - a.t, a.gsKt * MS_PER_KT, b.gsKt * MS_PER_KT);
 }
 

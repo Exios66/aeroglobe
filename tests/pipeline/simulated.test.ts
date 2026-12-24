@@ -201,7 +201,7 @@ describe('the simulated day in the pipeline', () => {
     for (const { h, file } of catalog.days[0].hours) {
       const fleet: Fleet = new Fleet(await fetchChunkStates(`${dir}/`, file));
       const start = dayStart + h * 3600;
-      const range = { start: start * 1000, recordedEnd: (start + 3600) * 1000, end: (start + 3600) * 1000 };
+      const range = { start: start * 1000, recordedEnd: (start + 3600) * 1000, end: (start + 3600) * 1000, endsAtHour: true };
       if (h < 23) expect(timeWindow(fleet, true, h + 1)).toEqual(range);
       for (let t = start; t <= start + 3600; t += 60) expect(fleet.evaluate(t, options).source).not.toContain(PROJECTED);
 
