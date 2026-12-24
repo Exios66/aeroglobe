@@ -157,7 +157,7 @@ export function SearchBar() {
       flightOptions.push({
         key: 'show-only',
         kind: 'filter',
-        title: `Show only these ${search.total.toLocaleString('en-US')} aircraft`,
+        title: `Show only the ${search.total.toLocaleString('en-US')} on the globe now`,
         detail: 'Hides the rest until you clear the filter',
         choose: () => {
           setFilter({ searchQuery: search.text });
@@ -177,7 +177,7 @@ export function SearchBar() {
     group('Airports', search.airports.map(airportOption));
     if (search.emptyRoute) {
       const { from, to, dayHasRoutes } = search.emptyRoute;
-      if (!dayHasRoutes && simulatedDay && !openingDay) {
+      if (!dayHasRoutes && simulatedDay && !openingDay && from.icao !== to.icao) {
         // The list stays open, and so does the text: it is searched again once the day has loaded.
         group('Routes', [{
           key: 'simulated-day',
@@ -202,13 +202,14 @@ export function SearchBar() {
   const settled = query.trim().length > 1 && !search.isSearching;
   if (settled && !airport && search.emptyRoute) {
     const { from, to, dayHasRoutes } = search.emptyRoute;
-    if (openingDay) empty = { message: 'Opening the simulated day.', hint: null };
+    if (from.icao === to.icao) empty = { message: `That route starts and ends at ${from.code}.`, hint: 'You can look at the airport instead.' };
+    else if (openingDay) empty = { message: 'Opening the simulated day.', hint: null };
     else if (dayHasRoutes) {
       empty = { message: `No flights from ${from.code} to ${to.code} on this day.`, hint: 'You can look at either airport instead.' };
     } else {
       empty = {
         message: 'This recording is too short to show routes.',
-        hint: simulatedDay ? 'The simulated day has them.' : 'You can look at either airport instead.',
+        hint: simulatedDay ? 'The simulated day has routes, but not every pair.' : 'You can look at either airport instead.',
       };
     }
   } else if (settled && airport && !options.length) {

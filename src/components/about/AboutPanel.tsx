@@ -14,8 +14,8 @@ const CASE_STUDY_URL = 'https://exios66.github.io/resume/projects/aeroglobe.html
 const SHORTCUTS: [keys: string[], does: string][] = [
   [['Space'], 'Play or pause'],
   [['/'], 'Search'],
-  [['Arrows'], 'Turn the globe'],
-  [['+', '−'], 'Zoom'],
+  [['Arrows'], 'Turn the globe, once clicked'],
+  [['+', '−'], 'Zoom, once clicked'],
   [['Esc'], 'Close a panel'],
   [['?'], 'This panel'],
 ];

@@ -47,7 +47,7 @@ describe('SearchBar', () => {
   it('leaves the globe alone while typing, and filters only when asked', async () => {
     const { user, input } = setup();
     await user.type(input, 'united');
-    const only = await screen.findByRole('option', { name: /Show only these 2 aircraft/ });
+    const only = await screen.findByRole('option', { name: /Show only the 2 on the globe now/ });
     expect(useFilterStore.getState().searchQuery).toBe('');
     await user.click(only);
     expect(useFilterStore.getState().searchQuery).toBe('united');
@@ -86,7 +86,7 @@ describe('SearchBar', () => {
     act(() => useUiStore.getState().seek(1_300_000));
     const { user, input } = setup();
     await user.type(input, 'united');
-    expect(await screen.findByRole('option', { name: /Show only these 2 aircraft/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /Show only the 2 on the globe now/ })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /UAL12/ })).toHaveTextContent('10,000 ft');
     expect(screen.getByRole('option', { name: /UAL13/ })).not.toHaveTextContent('ft');
     act(() => useUiStore.setState({ playbackTime: null, seekRequest: null }));

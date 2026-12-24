@@ -110,8 +110,8 @@ const scratch: Record<'p' | 'v', Vec3> = { p: [0, 0, 0], v: [0, 0, 0] };
  * from the curve's lateral acceleration, and from the reported turn at the first and last. After
  * that, aircraft that were still airborne are dead-reckoned along a great circle: their turn rate
  * and climb rate decay, climbs stop at a service ceiling, and descents end near the ground. An
- * aircraft on its approach descends to the ground along its course, and is shown there no longer
- * than any other silent aircraft.
+ * aircraft low enough to be on its approach carries on along its course, down if it was descending
+ * or its climb rate is unknown, and is shown no longer than any other silent aircraft.
  */
 export class Fleet {
   readonly flights: Flight[];
@@ -516,8 +516,10 @@ export class Fleet {
     const start = this.altitude[last];
     let landed = false;
     if (mode === LAND) {
-      if (vertical === 0) vertical = -this.speed[last] * APPROACH_SLOPE;
-      const downS = -start / vertical;
+      // Two reports at one height are a measurement: that aircraft is flying level, not descending unseen.
+      const measured = last > this.start[slot] && this.time[last] - this.time[last - 1] <= MAX_CURVED_GAP_S;
+      if (vertical === 0 && !measured) vertical = -this.speed[last] * APPROACH_SLOPE;
+      const downS = vertical < 0 ? -start / vertical : Infinity;
       landed = dt >= downS;
       dt = Math.min(dt, downS);
     }

@@ -25,7 +25,7 @@ describe('DisplayPanel', () => {
     const reset = screen.getByRole('button', { name: 'Reset display settings' });
     expect(reset).toBeDisabled();
     for (const name of screen.getAllByRole('switch')) await user.click(name);
-    for (const name of ['Day', 'Chart', 'Dark to light', 'Long', 'Metres and km/h', 'My time zone', 'Low']) {
+    for (const name of ['Day', 'Chart', 'Dark to light', 'Long', 'Meters and km/h', 'My time zone', 'Low']) {
       await user.click(screen.getByRole('radio', { name }));
     }
     fireEvent.change(screen.getByRole('slider', { name: 'Aircraft size' }), { target: { value: '1.5' } });

@@ -184,7 +184,7 @@ export function DisplayPanel() {
         <Segmented
           label="Units"
           value={settings.units}
-          options={[{ value: 'aviation', label: 'Feet and knots' }, { value: 'metric', label: 'Metres and km/h' }]}
+          options={[{ value: 'aviation', label: 'Feet and knots' }, { value: 'metric', label: 'Meters and km/h' }]}
           onChange={(units) => setSettings({ units })}
         />
         <Segmented

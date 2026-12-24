@@ -20,12 +20,12 @@ The interface, the globe and the motion model are rebuilt. The data format is un
 - **Orbit and chase cameras**, flight instruments, an altitude chart, and Mach, temperature and Sun height for the selected flight.
 - **Display panel**: night and day themes, satellite, chart and street styles, map layers, units, clock, and drawing quality.
 - **Share links** that reopen a view, day, time and flight. A link preview image, icons and a web manifest.
-- **Simulated sample day** of more than 2,000 flights between real airports, labelled as simulated.
+- **Simulated sample day** of more than 2,000 flights between real airports, labeled as simulated.
 - World time zones with real boundaries, bundled with the app.
 
 ### Changed
 
-- Aircraft close to landing carry on down to the ground instead of stopping in the air. The evaluation showed the old rule was the largest source of error.
+- Aircraft close to landing carry on along their approach for up to 90 seconds instead of stopping in the air. The evaluation showed that stopping them caused most of the large errors.
 - Aircraft appear sooner on slow connections: positions no longer wait for the flight index, and the star map loads last.
 - The tour follows the fastest aircraft in daylight from a known airline.
 - The opening view has fewer faint stars and quieter coastlines.

@@ -17,7 +17,7 @@ flowchart LR
 ## The path of a recording
 
 1. `pipeline/sources/` reads one day from a source and gives every report the same shape.
-2. `pipeline/build.ts` simplifies each track within a fixed error, splits it into flights, and writes hourly files under a size limit. It builds the whole result in a separate folder and swaps it in only when every file is written.
+2. `pipeline/build.ts` simplifies each track, splits it into flights, and writes hourly files under a size limit. It builds the whole result in a separate folder and swaps it in only when every file is written.
 3. `data/catalog.json` lists the days and hours. The browser loads it first, and everything else follows from it.
 
 The stages and commands are in the [pipeline guide](../pipeline/README.md). The types both halves share are in [`shared/dataFormat.ts`](../shared/dataFormat.ts), and the compact track encoding is in [`shared/trackCodec.ts`](../shared/trackCodec.ts).
@@ -38,8 +38,9 @@ Picking uses the same sizes that were drawn, so what looks clickable is clickabl
 | Between reports | Cubic Hermite curves through the reported positions, with the reported speed and heading |
 | Bank angle | From the curve's sideways acceleration, up to 30° |
 | After the last report | A great circle. The turn rate fades over 45 seconds and the climb rate over 4 minutes |
-| Limits | One hour, a ceiling of 13,100 m, and descents that end at 450 m |
-| Not projected | Aircraft already on an approach, or silent for more than 90 seconds |
+| Limits | One hour and a ceiling of 13,100 m. A descent from higher up ends at 450 m |
+| Landing | Aircraft already low and not climbing carry on along their approach, and are shown for at most 90 seconds after their last report |
+| Not projected | Aircraft too slow to be flying, or silent for more than 90 seconds when the recording ends |
 
 Projected traffic fades with time. That fade is a fixed schedule, not a measured error. What has been measured, and over how long, is in the [evaluation](evaluation.md).
 

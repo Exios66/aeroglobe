@@ -122,7 +122,7 @@ function printTable(title: string, rows: ErrorRow[]): void {
 }
 
 function printExcluded(excluded: Exclusions, needed: string, gapS: [number, number]): void {
-  console.log(`Left out: ${whole(excluded.reports)} without ${needed}, ${whole(excluded.onGround)} on the ground at either end, `
+  console.log(`Left out: ${whole(excluded.reports)} without ${needed}, ${whole(excluded.onGround)} on the ground when last known, `
     + `${whole(excluded.gap)} with a gap outside ${gapS.join(' to ')} s, ${whole(excluded.notShown)} no longer shown by the model.`);
 }
 
@@ -149,7 +149,7 @@ function printReport({ recording, quality, fromOneReport: one, fromTwoReports: t
 
   console.log(`\nFROM ONE REPORT: the first report known, the last one hidden, a median of ${one.medianGapS} s later`);
   printExcluded(one.excluded, 'two reports', one.gapS);
-  printTable('Every airborne aircraft, held still where the model declines to project. Error in metres.', one.airborne);
+  printTable('Every airborne aircraft, held still where the model declines to project. Error in meters.', one.airborne);
   printTable('Only the aircraft the model projects. From one report the model is constant velocity.', one.projected);
 
   console.log(`\nFROM TWO REPORTS: aircraft with three, the third hidden, a median of ${two.medianGapS} s later`);

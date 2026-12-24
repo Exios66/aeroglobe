@@ -82,14 +82,20 @@ describe('holdOut', () => {
   });
 
   it('counts every aircraft it leaves out, by reason', () => {
-    const landed = fly([0, 30]);
-    landed[1] = { ...landed[1], altitude: 0 };
+    const parked = fly([0, 30]);
+    parked[0] = { ...parked[0], altitude: 0 };
     const { trials, excluded } = holdOut(
-      [flight(fly([0])), flight(landed), flight(fly([0, 90])), flight(fly([0, 30]))],
+      [flight(fly([0])), flight(parked), flight(fly([0, 90])), flight(fly([0, 30]))],
       FROM_ONE_REPORT,
     );
     expect(trials).toHaveLength(1);
     expect(excluded).toEqual({ reports: 1, onGround: 1, gap: 1, notShown: 0 });
+  });
+
+  it('scores an aircraft that landed by the hidden report, rather than choosing by the outcome', () => {
+    const landed = fly([0, 30]);
+    landed[1] = { ...landed[1], altitude: 0 };
+    expect(holdOut([flight(landed)], FROM_ONE_REPORT).trials).toHaveLength(1);
   });
 });
 

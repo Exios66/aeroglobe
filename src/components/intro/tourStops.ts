@@ -76,7 +76,7 @@ function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourSt
 /** The guided views, with counts from the loaded data. Stops with nothing to show are left out. */
 export function tourStops(insights: SkyInsights, context: TourContext): TourStop[] {
   const { kind, clock, sunlight, projects, recordedEnd, palette } = context;
-  const { airborne, light, northAtlantic, busiest, time } = insights;
+  const { light, northAtlantic, busiest, time } = insights;
   const at = formatClockWithZone(time, clock);
   const live = kind === 'live';
   const simulated = kind === 'simulated';
@@ -131,7 +131,7 @@ export function tourStops(insights: SkyInsights, context: TourContext): TourStop
   stops.push({
     id: 'finish',
     title: 'The rest is yours',
-    body: `All ${count(airborne)} aircraft in the air can be selected and followed. Search finds a flight, an airline or an airport, and Display changes how the globe looks.`,
+    body: 'Any aircraft on the globe can be selected and followed. Search finds a flight, an airline or an airport, and Display changes how the globe looks.',
     view: null,
   });
   return stops.filter((stop): stop is TourStop => stop !== null);

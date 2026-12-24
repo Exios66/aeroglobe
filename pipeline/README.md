@@ -7,7 +7,7 @@ Turns one day of raw aircraft position reports into the static files the globe l
 | Reference data | `ref.ts` | Airports from OurAirports, airlines from OpenFlights |
 | Read | `sources/` | Reads OpenSky, adsb.lol or simulated traffic |
 | Normalize | `normalize.ts` | One record shape, with impossible reports removed |
-| Simplify | `simplify.ts` | Fewer points, within 150 m of the original path by default |
+| Simplify | `simplify.ts` | Keeps about one point every 20 seconds, then drops those within 150 m and 100 ft of a straight line between their neighbors |
 | Segment | `segment.ts` | Splits a track into flights and infers the airports at each end |
 | Chunk | `chunk.ts` | Hourly files. A file over the size limit is simplified further, and the build stops if that is not enough |
 | Catalog | `catalog.ts` | The index the browser loads first, and the window of days to keep |

@@ -315,6 +315,12 @@ describe('Fleet, past the last observation', () => {
     expect(fleet.sample('a', 60, { ...OPTIONS, project: false })!.source).toBe(RECORDED);
   });
 
+  it('keeps a low aircraft level when two reports show it level', () => {
+    const fleet = new Fleet([flight('a', cruise(-122.4, 45.5, 90, 47, [0, 31], 221))]);
+    expect(fleet.sample('a', 31 + SILENCE_LIMIT_S, OPTIONS)).toMatchObject({ onGround: false, altitudeM: 221, verticalMs: 0 });
+    expect(fleet.sample('a', 32 + SILENCE_LIMIT_S, OPTIONS)).toBeNull();
+  });
+
   it('takes the descent rate of an approach from its reports when there are two', () => {
     const track = cruise(-0.4, 51.5, 90, 70, [0, 20], 400).map((point, i) => ({ ...point, altitude: 400 - i * 120 }));
     const fleet = new Fleet([flight('a', track)]);

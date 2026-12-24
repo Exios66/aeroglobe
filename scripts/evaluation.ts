@@ -25,8 +25,9 @@
  * - Errors much smaller than the data's own. Times are whole seconds, and two rounded times put an aircraft
  *   at cruise about 70 m out along its path in the median. Headings are whole degrees.
  * - Vertical error. Distances are horizontal.
- * - The typical aircraft, in the second test: the pipeline drops a middle report that a straight line explains,
- *   so aircraft that still have three are not a random sample.
+ * - A fair contest, in the second test: the pipeline keeps a middle report only if it lies off the straight line
+ *   from the first to the last, and the last is the hidden one. Most cases where flying straight on would have
+ *   worked are therefore missing, which favors the turn model.
  *
  * The model declines to project a few aircraft, those too slow to be flying normally, and shows them where they
  * were. Leaving those out would flatter the result, so every test is scored for all airborne aircraft
@@ -69,7 +70,7 @@ export interface Trial {
 export interface Exclusions {
   /** Too few reports, or for the second test not exactly three. */
   reports: number;
-  /** On the ground in a known report or the hidden one. */
+  /** On the ground in a known report. */
   onGround: number;
   gap: number;
   /** The model had taken the aircraft off the globe by then, so there is no position to score. */
@@ -138,7 +139,8 @@ export function holdOut(flights: readonly Flight[], design: HoldOutDesign): { tr
       excluded.reports++;
       continue;
     }
-    if ([...known, hidden].some(({ altitude }) => altitude <= 0)) {
+    // Judged on the known reports only. Leaving out aircraft that then landed would be choosing by the outcome.
+    if (known.some(({ altitude }) => altitude <= 0)) {
       excluded.onGround++;
       continue;
     }
