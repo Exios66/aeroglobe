@@ -1,5 +1,6 @@
 import { useId, useMemo } from 'react';
 import { PROJECTED, type Fleet } from '../../sim/fleet';
+import { stretchesOf } from '../../sim/silence';
 import { PROJECTION_HORIZON_S } from '../../sim/timeWindow';
 import { useFlightStore, useSettingsStore, useUiStore, type Units } from '../../store';
 import { ALTITUDE_MAX_FT, ALTITUDE_STOPS } from '../../theme/altitude';
@@ -58,6 +59,15 @@ export function AltitudeProfile({ flight, time, altitudeM }: { flight: Flight; t
   const until = useUiStore(({ timeWindow }) => (timeWindow && timeWindow.end > timeWindow.recordedEnd ? timeWindow.end / 1000 : null));
   const { recorded, projected } = useMemo(() => altitudeProfile(flight, fleet, until), [flight, fleet, until]);
 
+  const stretches = useMemo(
+    () => stretchesOf(flight.track ?? []).map(({ points, crossing }) => ({
+      crossing, points: points.map(({ timestamp, altitude }): Point => [timestamp, altitude]),
+    })),
+    [flight],
+  );
+
+  const [solid, crossings] = [stretches.filter(({ crossing }) => !crossing), stretches.filter(({ crossing }) => crossing)];
+
   const first = recorded[0];
   const last = projected.at(-1) ?? recorded.at(-1);
   if (!first || !last || last[0] - first[0] < MIN_SPAN_S) return null;
@@ -86,6 +96,7 @@ export function AltitudeProfile({ flight, time, altitudeM }: { flight: Flight; t
         <h3 id={`${id}-title`} className="font-bold">Altitude over time</h3>
         <span className="flex gap-3 text-xs text-muted">
           {recorded.length > 1 && x(boundary[0]) - LEFT > 3 && <Key label={simulated ? 'Simulated' : 'Recorded'} />}
+          {crossings.length > 0 && <Key label="Out of range" dashed />}
           {projected.length > 0 && <Key label="Projected" dashed />}
         </span>
       </div>
@@ -108,8 +119,14 @@ export function AltitudeProfile({ flight, time, altitudeM }: { flight: Flight; t
         ))}
         {recorded.length > 1 && (
           <g className={ALTITUDE_TONE}>
-            <path d={area(recorded)} fill={`url(#${id}-scale)`} fillOpacity="0.22" />
-            <path d={line(recorded)} fill="none" stroke={`url(#${id}-scale)`} strokeWidth="2.25" strokeLinejoin="round" />
+            <path d={solid.map(({ points }) => area(points)).join('')} fill={`url(#${id}-scale)`} fillOpacity="0.22" />
+            <path d={solid.map(({ points }) => line(points)).join('')} fill="none" stroke={`url(#${id}-scale)`} strokeWidth="2.25" strokeLinejoin="round" />
+            {crossings.length > 0 && (
+              <>
+                <path d={crossings.map(({ points }) => area(points)).join('')} fill={`url(#${id}-scale)`} fillOpacity="0.07" />
+                <path d={crossings.map(({ points }) => line(points)).join('')} fill="none" stroke={`url(#${id}-scale)`} strokeWidth="2" strokeDasharray="5 4" />
+              </>
+            )}
           </g>
         )}
         {projected.length > 0 && (

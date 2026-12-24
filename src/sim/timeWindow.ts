@@ -11,6 +11,8 @@ export interface TimeWindow {
   start: number;
   recordedEnd: number;
   end: number;
+  /** The recording goes on in the next hour's file, so a report at `recordedEnd` belongs to that one. */
+  endsAtHour?: true;
 }
 
 /**
@@ -25,13 +27,16 @@ export function timeWindow(
 ): TimeWindow | null {
   if (!fleet?.bounds) return null;
   let [start, recordedEnd] = fleet.bounds.map((seconds) => seconds * 1000);
+  let endsAtHour: true | undefined;
   if (hourEnd !== null) {
     const sinceBoundary = (((start - hourEnd * HOUR_MS) % DAY_MS) + DAY_MS) % DAY_MS;
     const boundary = start - sinceBoundary + DAY_MS;
     start = Math.max(start, boundary - HOUR_MS);
     recordedEnd = Math.min(recordedEnd, boundary);
+    if (recordedEnd === boundary) endsAtHour = true;
   }
   const projectedS = project && nextHour === null ? Math.min(PROJECTION_HORIZON_S, fleet.projectableS) : 0;
   const end = recordedEnd + projectedS * 1000;
-  return end > start ? { start, recordedEnd, end } : null;
+  if (end <= start) return null;
+  return { start, recordedEnd, end, ...(endsAtHour && { endsAtHour }) };
 }

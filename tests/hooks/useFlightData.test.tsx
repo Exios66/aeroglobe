@@ -47,7 +47,7 @@ describe('useFlightData polling gate', () => {
     const { result } = renderHook(useFlightData);
     await waitFor(() => expect(useFlightStore.getState().flights.size).toBe(1));
     expect(result.current.source).toBe('snapshot');
-    expect(useFlightStore.getState().lastUpdated?.getTime()).toBe((1760227200 + 60) * 1000);
+    expect(useFlightStore.getState().lastUpdated?.getTime()).toBe((1791763200 + 60) * 1000);
     const loaded = useFlightStore.getState().flights.get('abc123');
     expect(loaded?.detail).toMatchObject({ airline: 'United Airlines', originIata: 'ORD' });
     expect(loaded).toMatchObject({ callsign: 'UAL1', latitude: 40.6, longitude: -73.7, baroAltitude: 10000 / 3.28084, trueTrack: 80 });

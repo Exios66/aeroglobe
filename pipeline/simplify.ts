@@ -1,3 +1,4 @@
+import { KEEP_EVERY_S } from '../shared/gaps';
 import { headingDelta, normalizeDegrees } from '../src/sim/geodesy';
 import { haversineM, wrapLonDelta } from './geo';
 import type { SimplifyOptions, TrackPoint } from './types';
@@ -57,14 +58,18 @@ export function markHours(points: TrackPoint[]): TrackPoint[] {
 
 type Anchor = (point: TrackPoint) => boolean;
 
-/** Step 1: keep first/last, points spaced >= minSpacingS, ground-state changes, and anchors. */
+/**
+ * Step 1: keep first/last, points spaced >= minSpacingS, ground-state changes, and anchors. In the air it also keeps a
+ * point whose loss would leave more than KEEP_EVERY_S, which includes the last one before a silence.
+ */
 export function resamplePoints(points: TrackPoint[], opts: SimplifyOptions, anchor?: Anchor): TrackPoint[] {
   if (points.length <= 2) return points.slice();
   const out: TrackPoint[] = [points[0]!];
   for (let i = 1; i < points.length - 1; i++) {
     const p = points[i]!;
     const last = out[out.length - 1]!;
-    if (p.t - last.t >= opts.minSpacingS || p.ground !== last.ground || anchor?.(p)) out.push(p);
+    if (p.t - last.t >= opts.minSpacingS || p.ground !== last.ground || anchor?.(p)
+      || (!p.ground && points[i + 1]!.t - last.t > KEEP_EVERY_S)) out.push(p);
   }
   out.push(points[points.length - 1]!);
   return out;
@@ -75,7 +80,8 @@ export function resamplePoints(points: TrackPoint[], opts: SimplifyOptions, anch
  * and vertical tolerance in feet. minSpacingS is the resampling interval in seconds;
  * error tolerances apply to the resampled points. Keeps the endpoints and both sides
  * of each resampled ground-state transition, returning original point objects in a new array.
- * Points that satisfy `anchor` are kept as well.
+ * Points that satisfy `anchor` are kept as well, and one at least every KEEP_EVERY_S, so that a longer
+ * space between two points shows a silence and not a straight flight.
  */
 export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, anchor?: Anchor): TrackPoint[] {
   const pts = resamplePoints(points, opts, anchor);
@@ -93,10 +99,26 @@ export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, ancho
     if (anchor?.(pts[i]!)) keep[i] = 1;
   }
 
-  // Iterative RDP between every pair of consecutive anchors.
+  keepWithinTolerance(pts, keep, opts);
+  let added = false;
+  for (let i = 1, last = 0; i < n; i++) {
+    // An aircraft on the ground at both ends of a silence was parked, whether it said so or not.
+    if (keep[i]) last = i;
+    else if (!pts[i]!.ground && pts[i + 1]!.t - pts[last]!.t > KEEP_EVERY_S) {
+      keep[last = i] = 1;
+      added = true;
+    }
+  }
+  // A point added inside a segment moves the line that the others there were measured from.
+  if (added) keepWithinTolerance(pts, keep, opts);
+  return pts.filter((_, i) => keep[i]);
+}
+
+/** Iterative RDP between every pair of consecutive kept points: marks more of them until the rest are within tolerance. */
+function keepWithinTolerance(pts: TrackPoint[], keep: Uint8Array, opts: SimplifyOptions): void {
   const stack: Array<[number, number]> = [];
   let prev = 0;
-  for (let i = 1; i < n; i++) {
+  for (let i = 1; i < pts.length; i++) {
     if (!keep[i]) continue;
     if (i - prev > 1) stack.push([prev, i]);
     prev = i;
@@ -118,5 +140,4 @@ export function simplifyTrack(points: TrackPoint[], opts: SimplifyOptions, ancho
     if (worstIdx - lo > 1) stack.push([lo, worstIdx]);
     if (hi - worstIdx > 1) stack.push([worstIdx, hi]);
   }
-  return pts.filter((_, i) => keep[i]);
 }

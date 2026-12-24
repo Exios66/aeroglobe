@@ -4,7 +4,10 @@
  */
 
 /** Raised whenever a change would make an older page misread the files. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+
+/** Largest compressed hour file, in bytes. The busiest hour of the world fits in it with paths true to 300 m. */
+export const MAX_HOUR_BYTES = 3_000_000;
 
 /** One end of a recorded flight: the nearest airport, when there was one, and how sure that is. */
 export interface AirportEnd {
@@ -13,7 +16,7 @@ export interface AirportEnd {
   conf: 'ground' | 'inferred' | 'unknown';
 }
 
-/** One leg in `flights/<date>.json`: its aircraft, both ends, and the UTC hours it was seen in. */
+/** One leg in `flights/<date>.json`: its aircraft, both ends, and the UTC hours whose files hold it. */
 export interface FlightRecord {
   id: string;
   icao24: string;

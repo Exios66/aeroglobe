@@ -86,6 +86,33 @@ describe('adsblolSource', () => {
     expect(await readFile(join(dir, 'x/traces/ab/trace_full_abc123.json'), 'utf8')).toBe(JSON.stringify(trace));
   });
 
+  it('reads parts from a folder without asking GitHub, and leaves them there', async () => {
+    const archive = await mkdtemp(join(tmpdir(), 'aeroglobe-archive-'));
+    for (const [name, body] of [[`${tag}.tar.ab`, 'second'], [`${tag}.tar.aa`, 'first '], ['v2026.10.11-planes-readsb-prod-0.tar.aa', 'other day'], ['notes.txt', '']]) {
+      await writeFile(join(archive, name), body);
+    }
+    const traces = [];
+    for await (const item of adsblolSource(dir, archive).traces(date)) traces.push(item);
+    expect(traces).toEqual([trace]);
+    expect(Buffer.concat(fed).toString()).toBe('first second');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await readdir(archive)).toHaveLength(4);
+    await rm(archive, { recursive: true });
+  });
+
+  it('refuses a folder without the date, or with two archives of it', async () => {
+    const read = () => adsblolSource(join(dir, 'work'), dir).traces(date)[Symbol.asyncIterator]().next();
+    await expect(read()).rejects.toThrow('has no v2026.10.12-*.tar files');
+    await writeFile(join(dir, `${tag}.tar.aa`), 'a');
+    await writeFile(join(dir, 'v2026.10.12-planes-readsb-staging-0.tar.aa'), 'b');
+    await expect(read()).rejects.toThrow('more than one archive');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['', 'x', 'parts'])('refuses an archive in the work directory, which is emptied: %j', (name) => {
+    expect(() => adsblolSource(dir, join(dir, name))).toThrow('is inside the work directory');
+  });
+
   it('finds a matching release on a later page and feeds split parts in name order', async () => {
     fetchMock.mockReset();
     fetchMock.mockResolvedValueOnce(Response.json([{ tag_name: 'unrelated' }]));
@@ -134,7 +161,7 @@ describe('adsblolSource', () => {
 
   it('rejects when every extracted trace is unreadable', async () => {
     extracted = { 'trace_full_bad.json': Buffer.from('invalid') };
-    await expect(collect()).rejects.toThrow(`No readable trace_full_* files extracted from ${tag}`);
+    await expect(collect()).rejects.toThrow(`No readable trace_full_* files in the archive of ${date}`);
     expect(console.warn).toHaveBeenCalledWith('skipped 1 unreadable trace files');
   });
 

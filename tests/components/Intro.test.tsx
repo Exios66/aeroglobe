@@ -72,17 +72,22 @@ describe('Intro', () => {
 describe('introCopy', () => {
   const sky = { airborne: 1, time: END };
   it('never presents simulated tracks as observed', () => {
-    const { headline, support } = introCopy({ ...sky, airborne: 4 }, 'simulated', null, true, 'utc');
+    const { headline, support } = introCopy({ ...sky, airborne: 4 }, 'simulated', null, true, true, 'utc');
     expect(headline).toBe('4 aircraft in a simulated sky at 18:58 UTC.');
     expect(support).toContain('generated, not observed');
   });
 
   it('says "right now" only for live data', () => {
-    expect(introCopy(sky, 'live', 'OpenSky', true, 'utc').headline).toBe('1 aircraft is in the sky right now.');
-    expect(introCopy(sky, 'recording', 'OpenSky', true, 'utc').headline).toBe('1 aircraft was in the sky at 18:58 UTC.');
+    expect(introCopy(sky, 'live', 'OpenSky', true, true, 'utc').headline).toBe('1 aircraft is in the sky right now.');
+    expect(introCopy(sky, 'recording', 'OpenSky', true, true, 'utc').headline).toBe('1 aircraft was in the sky at 18:58 UTC.');
+  });
+
+  it('asks for the play button only while the day stands still', () => {
+    expect(introCopy(sky, 'recording', 'adsb.lol', false, false, 'utc').support).toContain('Press play');
+    expect(introCopy(sky, 'recording', 'adsb.lol', false, true, 'utc').support).toContain('is playing on from there');
   });
 
   it('does not mention projection when it is off', () => {
-    expect(introCopy(sky, 'recording', 'adsb.lol', false, 'utc').support).not.toContain('projected');
+    expect(introCopy(sky, 'recording', 'adsb.lol', false, true, 'utc').support).not.toContain('projected');
   });
 });

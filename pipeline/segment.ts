@@ -1,3 +1,5 @@
+import { flewAcross } from '../shared/gaps';
+import { quantise } from '../shared/trackCodec';
 import type { AirportIndex } from './airportIndex';
 import { haversineKm } from './geo';
 import type { AirportEnd, FlightRecord, RawTrack, TrackPoint } from './types';
@@ -10,9 +12,15 @@ export interface SegmentedTrack {
 }
 
 const GAP_S = 1800;
-const GAP_ALT_FT = 5000;
 const LOOKUP_KM = 5;
 const LOW_FT = 3000;
+const MS_PER_KT = 0.514444;
+
+/** Whether an aircraft in the air at both points flew from one to the other, judged by the rounded values that the app will read. */
+export function flown(from: TrackPoint, to: TrackPoint): boolean {
+  const [a, b] = [quantise(from), quantise(to)];
+  return flewAcross(haversineKm(a.lat, a.lon, b.lat, b.lon) * 1000, b.t - a.t, a.gsKt * MS_PER_KT, b.gsKt * MS_PER_KT);
+}
 
 /**
  * Finds an airport within 5 km when altitude is missing or less than 3,000 ft above it.
@@ -28,8 +36,8 @@ function lookup(airports: AirportIndex, p: TrackPoint, ground: boolean, t: numbe
 
 /**
  * Groups a normalized track in time order into airborne runs. Ground points separate
- * flights; an airborne gap splits only when it exceeds 1,800 seconds and 5,000 ft of
- * altitude change. Returns the original track, flight records, and per-point flight
+ * flights; an airborne gap splits only when it exceeds 1,800 seconds and the
+ * aircraft cannot have flown across it at its own speed. Returns the original track, flight records, and per-point flight
  * indices, with -1 for ground points. Endpoint times are the first/last airborne Unix
  * seconds; distance is rounded to kilometers and maximum altitude is in feet.
  * date is YYYY-MM-DD in UTC for flight IDs and hour indices, which are clamped to 0..23.
@@ -43,6 +51,7 @@ export function segmentFlights(
 ): SegmentedTrack {
   const pts = track.points;
   const dayStart = Date.parse(`${date}T00:00:00Z`) / 1000;
+  const hourOf = (t: number) => Math.min(23, Math.max(0, Math.floor((t - dayStart) / 3600)));
   const flightOf = new Int32Array(pts.length).fill(-1);
   const flights: FlightRecord[] = [];
 
@@ -52,12 +61,10 @@ export function segmentFlights(
       i++;
       continue;
     }
-    // Maximal airborne run, split on long gap + big altitude change.
+    // Maximal airborne run, split where the aircraft must have been down in between.
     let j = i + 1;
     while (j < pts.length && !pts[j].ground) {
-      const dt = pts[j].t - pts[j - 1].t;
-      const dAlt = Math.abs((pts[j].altFt ?? 0) - (pts[j - 1].altFt ?? 0));
-      if (dt > GAP_S && dAlt > GAP_ALT_FT) break;
+      if (pts[j].t - pts[j - 1].t > GAP_S && !flown(pts[j - 1], pts[j])) break;
       j++;
     }
     const first = i;
@@ -73,7 +80,8 @@ export function segmentFlights(
       if (k > first) km += haversineKm(pts[k - 1].lat, pts[k - 1].lon, p.lat, p.lon);
       if (p.altFt !== null && p.altFt > maxAltFt) maxAltFt = p.altFt;
       if (cs === null && p.cs) cs = p.cs;
-      hourSet.add(Math.min(23, Math.max(0, Math.floor((p.t - dayStart) / 3600))));
+      // Out of range for a whole hour, the flight is in that hour's file too.
+      for (let h = hourOf(pts[Math.max(first, k - 1)].t); h <= hourOf(p.t); h++) hourSet.add(h);
     }
     const depGround = first > 0 && pts[first - 1].ground;
     const arrGround = j < pts.length && pts[j].ground;

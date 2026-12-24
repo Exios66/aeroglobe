@@ -34,7 +34,7 @@ describe('checkDataDir boundaries', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'aeroglobe-data-check-'));
-    catalog = { schemaVersion: 1, generatedAt: '2026-10-14T00:00:00Z', days: [], airportsFile: 'ref/airports.json', airlinesFile: 'ref/airlines.json', timezonesFile: 'ref/timezones.topo.json' };
+    catalog = { schemaVersion: 2, generatedAt: '2026-10-14T00:00:00Z', days: [], airportsFile: 'ref/airports.json', airlinesFile: 'ref/airlines.json', timezonesFile: 'ref/timezones.topo.json' };
     await file(catalog.airportsFile);
     await file(catalog.airlinesFile);
     await file(catalog.timezonesFile);
@@ -60,10 +60,10 @@ describe('checkDataDir boundaries', () => {
   });
 
   it('reports both an unsupported schema and missing days array', async () => {
-    await saveCatalog({ ...catalog, schemaVersion: 2, days: {} });
+    await saveCatalog({ ...catalog, schemaVersion: 1, days: {} });
     const result = await checkDataDir(dir);
     expect(result).toMatchObject({ ok: false, days: 0 });
-    expect(result.problems).toEqual(['catalog.json schemaVersion is 2, expected 1', 'catalog.json has no days array']);
+    expect(result.problems).toEqual(['catalog.json schemaVersion is 1, expected 2', 'catalog.json has no days array']);
   });
 
   it.each(['ref/airports.json', 'ref/airlines.json', 'ref/timezones.topo.json'])('reports the missing required file %s', async (path) => {
@@ -110,12 +110,12 @@ describe('checkDataDir boundaries', () => {
 
   it('accepts the exact hour budget and rejects one byte above it', async () => {
     const day = await addDay('2026-10-12');
-    day.hours[0].bytes = 2_000_000;
+    day.hours[0].bytes = 3_000_000;
     await saveCatalog();
     expect((await checkDataDir(dir)).ok).toBe(true);
     day.hours[0].bytes++;
     await saveCatalog();
-    expect(await checkDataDir(dir)).toMatchObject({ ok: false, problems: ['2026-10-12 hour 0: 2000001 bytes exceeds 2000000'] });
+    expect(await checkDataDir(dir)).toMatchObject({ ok: false, problems: ['2026-10-12 hour 0: 3000001 bytes exceeds 3000000'] });
   });
 
   it('honors a custom compressed-hour budget', async () => {

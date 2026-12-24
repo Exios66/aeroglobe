@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Viewer } from 'cesium';
-import { createSelectionLayer, projectedPath, recordedPath } from '../../src/globe/selectionLayer';
+import { createSelectionLayer, projectedPath, recordedPaths } from '../../src/globe/selectionLayer';
 import { loggedRoutes } from '../../src/globe/logbookArcs';
 import { Fleet } from '../../src/sim/fleet';
 import type { Flight, FlightTrackPoint } from '../../src/types/flight';
@@ -19,10 +19,10 @@ const eastbound = (count: number, stepS: number, lon = 0): FlightTrackPoint[] =>
   longitude: ((lon + i * stepS * 0.002 + 540) % 360) - 180, latitude: 0, altitude: 10_000, timestamp: T0 + i * stepS, speed: 222, heading: 90,
 }));
 
-describe('recordedPath', () => {
+describe('recordedPaths', () => {
   it('runs from the first observation to the last and passes through each one', () => {
     const subject = flight(eastbound(4, 60));
-    const path = recordedPath(new Fleet([subject]), subject);
+    const [{ path }] = recordedPaths(new Fleet([subject]), subject);
     expect(path[0].time).toBe(T0);
     expect(path[path.length - 1].time).toBe(T0 + 180);
     for (const point of subject.track!) {
@@ -34,21 +34,41 @@ describe('recordedPath', () => {
 
   it('has nothing to draw for a single observation', () => {
     const subject = flight(eastbound(1, 60));
-    expect(recordedPath(new Fleet([subject]), subject)).toEqual([]);
+    expect(recordedPaths(new Fleet([subject]), subject)).toEqual([]);
   });
 
   it('stays within its vertex budget on long tracks', () => {
     const subject = flight(eastbound(5000, 10));
-    const path = recordedPath(new Fleet([subject]), subject, 400);
+    const [{ path }] = recordedPaths(new Fleet([subject]), subject, 400);
     expect(path.length).toBeLessThanOrEqual(401);
     expect(path[path.length - 1].time).toBe(T0 + 49_990);
   });
 
   it('crosses the antimeridian without a gap', () => {
     const subject = flight(eastbound(6, 60, 179.7));
-    const path = recordedPath(new Fleet([subject]), subject);
+    const [{ path }] = recordedPaths(new Fleet([subject]), subject);
     const steps = path.slice(1).map((point, i) => Math.abs(((point.longitude - path[i].longitude + 540) % 360) - 180));
     expect(Math.max(...steps)).toBeLessThan(0.05);
+  });
+});
+
+describe('recordedPaths, across a silence', () => {
+  /** Two stretches of ten minutes, the second `awayS` later and as far on as it would be flying for `flownS`. */
+  const twice = (awayS: number, flownS: number) => {
+    const first = eastbound(11, 60);
+    const second = eastbound(11, 60, 1.2 + flownS * 0.002).map((point) => ({ ...point, timestamp: point.timestamp + 600 + awayS }));
+    return flight([...first, ...second]);
+  };
+
+  const spans = (subject: Flight) => recordedPaths(new Fleet([subject]), subject)
+    .map(({ path, crossing }) => [path[0].time - T0, path.at(-1)!.time - T0, crossing]);
+
+  it('goes on without a gap where the aircraft flew out of range, and marks that part as a crossing', () => {
+    expect(spans(twice(7200, 7200))).toEqual([[0, 600, false], [600, 7800, true], [7800, 8400, false]]);
+  });
+
+  it('is in two pieces where it must have landed, and draws nothing between them', () => {
+    expect(spans(twice(7200, 600))).toEqual([[0, 600, false], [7800, 8400, false]]);
   });
 });
 

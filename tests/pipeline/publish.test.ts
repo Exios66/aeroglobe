@@ -83,11 +83,11 @@ describe('checkDataDir', () => {
     const dir = join(root, 'big-hour');
     await build(dir);
     const cat = JSON.parse(await readFile(join(dir, 'catalog.json'), 'utf8')) as Catalog;
-    cat.days[0].hours[3].bytes = 3_000_000;
+    cat.days[0].hours[3].bytes = 3_000_001;
     await writeFile(join(dir, 'catalog.json'), JSON.stringify(cat));
     const r = await checkDataDir(dir);
     expect(r.ok).toBe(false);
-    expect(r.problems.join('\n')).toContain('3000000');
+    expect(r.problems.join('\n')).toContain('3000001 bytes exceeds 3000000');
   });
 
   it('lists a day without an hours array instead of throwing', async () => {

@@ -75,6 +75,18 @@ describe('FlightCard', () => {
     expect(card).toHaveTextContent('AltitudeGround');
   });
 
+  it('marks the part of a crossing that no receiver heard', () => {
+    // Two hours at 240 m/s, about 20.4 degrees of longitude here.
+    const beyond = track.map((point) => ({ ...point, longitude: point.longitude + 1.7 + 20.4, timestamp: point.timestamp + 600 + 7200 }));
+    const whole = [...track, ...beyond].map((point) => ({ ...point, speed: 240, heading: 90 }));
+    show({ ...delta, track: whole }, DEP + 3600);
+    render(<FlightCard />);
+    const card = screen.getByRole('dialog');
+    expect(card).toHaveTextContent('Out of range, estimated at 11:00 UTC');
+    expect(card).toHaveTextContent('Altitude over timeRecordedOut of range');
+    expect(card).toHaveTextContent('35,000ft');
+  });
+
   it('says plainly what is unknown instead of showing placeholders', () => {
     show(delta, DEP + 300);
     render(<FlightCard />);
@@ -91,6 +103,19 @@ describe('FlightCard', () => {
     expect(screen.getByText('Projected 12 min past its last observation')).toBeInTheDocument();
     act(() => useSettingsStore.getState().setSettings({ projectMotion: false }));
     expect(screen.getByText('Not on the globe at 10:22 UTC')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Go to 10:10, when it was last seen' }));
+    expect(useUiStore.getState().playbackTime?.getTime()).toBe((DEP + 600) * 1000);
+  });
+
+  it('calls no position observed while nothing is known, and offers a time the loaded hour has', async () => {
+    const again = track.map((point) => ({ ...point, timestamp: point.timestamp + 9000 }));
+    show({ ...delta, track: [...track, ...again].map((point) => ({ ...point, speed: 240, heading: 90 })) }, DEP + 660);
+    act(() => useUiStore.setState({ timeWindow: { start: DEP * 1000, recordedEnd: (DEP + 3600) * 1000, end: (DEP + 3600) * 1000 } }));
+    render(<FlightCard />);
+    expect(screen.getByText('Last observed at 10:10 UTC')).toBeInTheDocument();
+    act(() => useUiStore.setState({ playbackTime: new Date((DEP + 8950) * 1000) }));
+    expect(screen.getByText('Next observed at 12:30 UTC')).toBeInTheDocument();
+    act(() => useUiStore.setState({ playbackTime: new Date((DEP + 7000) * 1000) }));
     await userEvent.click(screen.getByRole('button', { name: 'Go to 10:10, when it was last seen' }));
     expect(useUiStore.getState().playbackTime?.getTime()).toBe((DEP + 600) * 1000);
   });

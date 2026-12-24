@@ -2,6 +2,7 @@ import type { Flight, FlightTrackPoint } from '../types/flight';
 import {
   advance, DEG, EARTH_RADIUS_M, fromNormal, headingDelta, headingOf, normalizeDegrees, toNormal, writeEcef, type Vec3,
 } from './geodesy';
+import { between, SILENCE_LIMIT_S } from './silence';
 
 /** Why an aircraft is where it is drawn. Only `RECORDED` positions were observed. */
 export const HIDDEN = 0;
@@ -32,7 +33,7 @@ export interface FleetState {
   bankDeg: Float32Array;
   /** 1 while the aircraft is on the ground. */
   onGround: Uint8Array;
-  /** 1 for observed positions, falling at a fixed rate as a projection ages. A drawing aid, not a measured error. */
+  /** 1 for observed positions, less out of range between two reports, falling at a fixed rate as a projection ages. A drawing aid, not a measured error. */
   certainty: Float32Array;
 }
 
@@ -57,12 +58,16 @@ export interface FlightSample {
 const G = 9.80665;
 /** A gap this long between samples is flown as a plain great circle: a curve would be invented. */
 const MAX_CURVED_GAP_S = 180;
+const JOINED = 0;
+const CROSSING = 1;
+const UNKNOWN = 2;
+/** How firmly an aircraft is drawn while it is out of range between two reports. */
+const OUT_OF_RANGE_CERTAINTY = 0.55;
 /**
- * An aircraft silent for longer than this is no longer known to be there. It is held at its last
- * observation until then, and is projected onward only if the recording stopped before that.
+ * How soon a turn is taken to end after the last report. Most turns are over within seconds, so carrying one on for
+ * longer than this put aircraft further off on the traces of 22 December 2026: docs/evaluation.md.
  */
-export const SILENCE_LIMIT_S = 90;
-const TURN_DECAY_S = 45;
+const TURN_DECAY_S = 10;
 /** After four time constants a decaying turn has under 2% of its rate left. */
 const TURN_SETTLED_S = TURN_DECAY_S * 4;
 const CLIMB_DECAY_S = 240;
@@ -99,6 +104,7 @@ interface Cursor {
   vertical: number;
   bank: number;
   projectedS: number;
+  outOfRange: boolean;
 }
 
 /** Reused by `within`, which runs up to twice per aircraft per frame. */
@@ -127,6 +133,8 @@ export class Fleet {
   private readonly time: Float64Array;
   private readonly normal: Float64Array;
   private readonly altitude: Float32Array;
+  /** JOINED, CROSSING or UNKNOWN: what happened between each observation and the next. */
+  private readonly gap: Uint8Array;
   private readonly tangent: Float64Array;
   /** Ground speed at each observation, in m/s: as reported, or measured from the curve without a report. */
   private readonly speed: Float32Array;
@@ -150,6 +158,7 @@ export class Fleet {
   private readonly state: FleetState;
   private readonly cursor: Cursor = {
     source: HIDDEN, n: [0, 0, 1], altitudeM: 0, onGround: false, heading: 0, speed: 0, vertical: 0, bank: 0, projectedS: 0,
+    outOfRange: false,
   };
 
   constructor(flights: Flight[]) {
@@ -168,6 +177,7 @@ export class Fleet {
     this.time = new Float64Array(total);
     this.normal = new Float64Array(total * 3);
     this.altitude = new Float32Array(total);
+    this.gap = new Uint8Array(total);
     this.tangent = new Float64Array(total * 3);
     this.speed = new Float32Array(total);
     this.heading = new Float32Array(total);
@@ -184,7 +194,9 @@ export class Fleet {
     let max = -Infinity;
     tracks.forEach((track, slot) => {
       let at = this.start[slot];
-      for (const point of track) {
+      for (const [i, point] of track.entries()) {
+        const gap = i + 1 < track.length ? between(point, track[i + 1]) : 'followed';
+        this.gap[at] = gap === 'unknown' ? UNKNOWN : gap === 'crossing' ? CROSSING : JOINED;
         this.time[at] = point.timestamp;
         this.normal.set(toNormal(point.longitude, point.latitude), at * 3);
         this.altitude[at] = point.altitude;
@@ -242,10 +254,11 @@ export class Fleet {
       state.bankDeg[slot] = cursor.bank;
       state.onGround[slot] = cursor.onGround ? 1 : 0;
       state.pitchDeg[slot] = Math.atan2(cursor.vertical, Math.max(cursor.speed, 40)) / DEG;
-      // A fixed schedule, down to 0.45 at the horizon. Errors have been measured only over about 30 s: `scripts/evaluation.ts`.
-      state.certainty[slot] = cursor.projectedS > 0 ? 1 - 0.55 * Math.min(1, cursor.projectedS / options.horizonS) : 1;
+      // A fixed schedule, down to 0.45 at the horizon. It is not the measured error, which docs/evaluation.md gives.
+      state.certainty[slot] = cursor.projectedS > 0 ? 1 - 0.55 * Math.min(1, cursor.projectedS / options.horizonS)
+        : cursor.outOfRange ? OUT_OF_RANGE_CERTAINTY : 1;
 
-      const tailTime = options.tailS > 0 ? Math.max(this.time[this.start[slot]], time - options.tailS) : time;
+      const tailTime = options.tailS > 0 ? this.tailFrom(slot, time, options.tailS) : time;
       if (tailTime < time) {
         this.wantHeading = false;
         this.locate(slot, tailTime, options);
@@ -258,6 +271,18 @@ export class Fleet {
       }
     }
     return state;
+  }
+
+  /** Where in time a trail begins: at most `tailS` back, and never before a silence that says nothing of the way flown. */
+  private tailFrom(slot: number, time: number, tailS: number): number {
+    const last = this.start[slot + 1] - 1;
+    const from = Math.max(this.time[this.start[slot]], time - tailS);
+    if (from >= time) return time;
+    // `locate` has just found the segment, unless the time is past them all.
+    let i = time > this.time[last] ? last : this.hint[slot];
+    if (this.gap[i] === UNKNOWN && this.time[i + 1] - time < time - this.time[i]) return time;
+    for (; this.time[i] > from; i--) if (this.gap[i - 1] === UNKNOWN) return this.time[i];
+    return from;
   }
 
   /** One aircraft at a time in Unix seconds, or null when it is unknown or not shown then. */
@@ -420,6 +445,7 @@ export class Fleet {
     const first = this.start[slot];
     const last = this.start[slot + 1] - 1;
     cursor.projectedS = 0;
+    cursor.outOfRange = false;
     cursor.bank = 0;
     // The reported flag describes the last observation; earlier ones speak through their altitude.
     cursor.onGround = this.flights[slot].onGround;
@@ -455,8 +481,26 @@ export class Fleet {
     }
     while (i < last - 1 && this.time[i + 1] < time) i++;
     this.hint[slot] = i;
+    const gap = this.gap[i];
+    if (gap === UNKNOWN) {
+      this.away(slot, i, time);
+      return;
+    }
+    cursor.outOfRange = gap === CROSSING && Math.min(time - this.time[i], this.time[i + 1] - time) > SILENCE_LIMIT_S;
     this.within(slot, i, time);
     if (time < this.time[last]) cursor.onGround = cursor.altitudeM <= 0;
+  }
+
+  /** Holds the aircraft at whichever of two reports is near in time, and hides it in between. */
+  private away(slot: number, i: number, time: number): void {
+    const { cursor } = this;
+    const since = time - this.time[i];
+    const until = this.time[i + 1] - time;
+    const near = since <= until ? i : i + 1;
+    this.hold(slot, near);
+    cursor.vertical = 0;
+    cursor.onGround = this.altitude[near] <= 0;
+    if (Math.min(since, until) > SILENCE_LIMIT_S) cursor.source = HIDDEN;
   }
 
   private hold(slot: number, index: number, rates = true): void {

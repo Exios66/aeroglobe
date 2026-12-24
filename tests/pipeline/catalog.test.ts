@@ -19,7 +19,7 @@ function day(date: string, featured = false): CatalogDay {
 
 function catalogOf(days: CatalogDay[]): Catalog {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt: '2026-10-13T06:00:00.000Z',
     days,
     airportsFile: 'ref/airports.json',
@@ -29,9 +29,9 @@ function catalogOf(days: CatalogDay[]): Catalog {
 }
 
 describe('mergeCatalog', () => {
-  it('creates a catalog from null with schemaVersion 1', () => {
+  it('creates a catalog from null in the current format', () => {
     const { catalog, removed } = mergeCatalog(null, day('2026-10-13'), OPTS);
-    expect(catalog.schemaVersion).toBe(1);
+    expect(catalog.schemaVersion).toBe(2);
     expect(catalog.days.map((d) => d.date)).toEqual(['2026-10-13']);
     expect(catalog.generatedAt).toBe(NOW.toISOString());
     expect(catalog.airportsFile).toBe('ref/airports.json');

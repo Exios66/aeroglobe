@@ -36,12 +36,15 @@ export function introCopy(
   kind: SourceKind,
   recorder: string | null,
   projects: boolean,
+  playing: boolean,
   clock: ClockSetting,
 ): { headline: string; support: string } {
   const at = formatClockWithZone(time, clock);
   const day = formatDay(time, clock, 'long');
   const aircraft = `${airborne.toLocaleString('en-GB')} aircraft`;
-  const onward = projects ? ' Motion from there on is projected from each aircraft’s last heading and speed.' : ' Press play to watch it unfold.';
+  const onward = projects
+    ? ' Motion from there on is projected from each aircraft’s last heading and speed.'
+    : playing ? ' The recording is playing on from there.' : ' Press play to watch it unfold.';
   if (kind === 'live') {
     return {
       headline: `${aircraft} ${airborne === 1 ? 'is' : 'are'} in the sky right now.`,
@@ -72,6 +75,7 @@ export function Intro() {
   const selected = useFlightStore((state) => state.selectedFlightId !== null);
   const clock = useSettingsStore((state) => state.settings.clock);
   const range = useUiStore((state) => state.timeWindow);
+  const playing = useUiStore((state) => state.playbackPlaying);
   const { source, stale } = useFeed();
   const [seen] = useState(wasSeen);
   const [mounted, setMounted] = useState(open && !seen);
@@ -100,6 +104,7 @@ export function Intro() {
     sourceKind(source, stale, range?.recordedEnd ?? null),
     sourceName(source),
     range !== null && range.end > range.recordedEnd,
+    playing,
     clock,
   );
 

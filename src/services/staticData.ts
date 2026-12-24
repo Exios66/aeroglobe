@@ -6,7 +6,8 @@ import {
   type CatalogDay,
   type FlightRecord,
 } from '../../shared/dataFormat';
-import { decodeSamples, type ChunkEntry, type HourChunk, type SamplePoint } from '../../shared/trackCodec';
+import { decodeFlights, type FlightIndex } from '../../shared/flightIndex';
+import { decodeHour, type HourChunk, type HourEntry } from '../../shared/trackCodec';
 import type { Flight, FlightDetail } from '../types/flight';
 
 export type { AirlineRow, AirportRow, Catalog, CatalogDay, FlightRecord };
@@ -28,18 +29,21 @@ export function clearStaticDataCache(): void {
   fileCache.clear();
 }
 
-async function fetchJson<T>(base: string, file: string, revision = ''): Promise<T> {
+/** Fetches a file once and keeps it as `read` returns it, so that a large one is decoded only once. */
+async function fetchJson<T, R = T>(
+  base: string, file: string, revision = '', read: (content: T) => R = (content) => content as unknown as R,
+): Promise<R> {
   const key = `${base}${file}:${revision}`;
   const cached = fileCache.get(key);
   if (cached && cached.expires > Date.now()) {
     fileCache.delete(key);
     fileCache.set(key, cached);
-    return cached.value as Promise<T>;
+    return cached.value as Promise<R>;
   }
   const value = (async () => {
     const response = await fetch(`${base}${file}`, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${file} request failed with status ${response.status}`);
-    return await response.json() as T;
+    return read(await response.json() as T);
   })();
   fileCache.set(key, { expires: Date.now() + (file === 'catalog.json' ? 60_000 : 15 * 60_000), value });
   while (fileCache.size > MAX_CACHED_FILES) fileCache.delete(fileCache.keys().next().value!);
@@ -79,6 +83,9 @@ export function hourCounts(hours: { h: number; aircraft: number }[]): number[] {
   return counts;
 }
 
+/** Sources that cover a day from midnight to midnight. */
+const WHOLE_DAYS = new Set(['simulated', 'adsblol']);
+
 /** The hour with the most aircraft; null when none has any. */
 export function busiestHour(day: CatalogDay): CatalogDay['hours'][number] | null {
   return day.hours.reduce<CatalogDay['hours'][number] | null>(
@@ -89,7 +96,7 @@ export function busiestHour(day: CatalogDay): CatalogDay['hours'][number] | null
 
 /**
  * The requested populated hour when there is one. Otherwise the latest, which is the news of a
- * recorded day; a simulated day has no news, so it opens on its busiest sky.
+ * snapshot; a whole day has no news, so it opens on its busiest sky.
  */
 export function selectHour(
   day: CatalogDay,
@@ -99,7 +106,7 @@ export function selectHour(
     const match = day.hours.find((hour) => hour.h === requested && hour.aircraft > 0);
     if (match) return match;
   }
-  return (day.source === 'simulated' ? busiestHour(day) : null) ?? latestHour(day);
+  return (WHOLE_DAYS.has(day.source) ? busiestHour(day) : null) ?? latestHour(day);
 }
 
 /** Returns the hour entry with the greatest index among those with aircraft, or overall if none have; null for no hours. */
@@ -124,19 +131,19 @@ type ChunkFlight = Flight & { recordId: string | null };
  */
 export async function fetchChunkStates(base: string, file: string, revision = ''): Promise<ChunkFlight[]> {
   const chunk = await fetchJson<HourChunk>(base, file, revision);
-  const airframes = new Map<string, { entry: ChunkEntry; points: SamplePoint[] }[]>();
-  for (const entry of chunk.a ?? []) {
-    const points = decodeSamples(entry.p, chunk.t0).filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon));
+  const airframes = new Map<string, HourEntry[]>();
+  for (const entry of decodeHour(chunk)) {
+    const points = entry.points.filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon));
     if (points.length === 0) continue;
     const parts = airframes.get(entry.id);
-    if (parts) parts.push({ entry, points });
-    else airframes.set(entry.id, [{ entry, points }]);
+    if (parts) parts.push({ ...entry, points });
+    else airframes.set(entry.id, [{ ...entry, points }]);
   }
 
   const states: ChunkFlight[] = [];
   for (const parts of airframes.values()) {
     parts.sort((a, b) => a.points[0].t - b.points[0].t);
-    const { entry } = parts.filter((part) => part.entry.f !== null).at(-1) ?? parts[parts.length - 1];
+    const entry = parts.filter((part) => part.f !== null).at(-1) ?? parts[parts.length - 1];
     const points = parts.flatMap((part) => part.points)
       .sort((a, b) => a.t - b.t)
       .filter((point, index, all) => index === 0 || point.t > all[index - 1].t);
@@ -168,8 +175,7 @@ export async function fetchChunkStates(base: string, file: string, revision = ''
 
 /** Fetches the per-day flights index. */
 export async function fetchFlightsIndex(base: string, file: string, revision = ''): Promise<FlightRecord[]> {
-  const body = await fetchJson<{ v: number; flights: FlightRecord[] }>(base, file, revision);
-  return Array.isArray(body.flights) ? body.flights : [];
+  return fetchJson<FlightIndex, FlightRecord[]>(base, file, revision, decodeFlights);
 }
 
 /** Reference rows only add names, so a missing or damaged file must not keep the aircraft away. */

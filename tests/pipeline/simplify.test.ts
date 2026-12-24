@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeTrace } from '../../pipeline/normalize';
 import { generateFixtures } from '../../pipeline/fixtures/generate';
 import { markHours, onTheHour, resamplePoints, sedError, simplifyTrack } from '../../pipeline/simplify';
+import { KEEP_EVERY_S } from '../../shared/gaps';
 import { DEFAULT_SIMPLIFY, type TrackPoint } from '../../pipeline/types';
 
 const pt = (t: number, lat: number, lon: number, altFt: number | null = 10000, ground = false): TrackPoint => ({
@@ -31,12 +32,31 @@ describe('simplifyTrack', () => {
     ];
     expect(simplifyTrack(points, DEFAULT_SIMPLIFY)).toEqual(points);
   });
-  it('reduces a constant-speed straight line to 2 points', () => {
+  it('reduces a constant-speed straight line to a point every eight minutes', () => {
     const pts = Array.from({ length: 500 }, (_, i) => pt(i * 30, 40, -100 + i * 0.01));
     const out = simplifyTrack(pts, DEFAULT_SIMPLIFY);
-    expect(out).toHaveLength(2);
     expect(out[0]).toBe(pts[0]);
-    expect(out[1]).toBe(pts[499]);
+    expect(out.at(-1)).toBe(pts[499]);
+    expect(out).toHaveLength(Math.ceil((499 * 30) / KEEP_EVERY_S) + 1);
+  });
+
+  it('leaves a longer space only where there were no reports, or on the ground', () => {
+    const heard = (ground: boolean) => Array.from({ length: 200 }, (_, i) => pt(i * 30, 40, ground ? -100 : -100 + i * 0.01, 10000, ground))
+      .filter(({ t }) => t < 1500 || t > 2900);
+    const spaces = (points: TrackPoint[]) => points.slice(1).map((p, i) => p.t - points[i].t).filter((s) => s > KEEP_EVERY_S);
+    for (const factor of [1, 16]) {
+      const { minSpacingS, horizM, vertFt } = DEFAULT_SIMPLIFY;
+      expect(spaces(simplifyTrack(heard(false), { minSpacingS: minSpacingS * factor, horizM: horizM * factor, vertFt: vertFt * factor })))
+        .toEqual([expect.closeTo(1440, -3)]);
+    }
+    expect(simplifyTrack(heard(true), DEFAULT_SIMPLIFY)).toHaveLength(2);
+  });
+
+  it('keeps the last report before a silence and the first after it, and makes no silence of its own', () => {
+    const coarse = { minSpacingS: 160, horizM: 1200, vertFt: 800 };
+    const times = (seconds: number[]) => simplifyTrack(seconds.map((t) => pt(t, 40, -100 + t / 3000)), coarse).map((p) => p.t);
+    expect(times([0, 160, 200, 2000, 2040, 2200])).toEqual([0, 200, 2000, 2200]);
+    expect(times([0, 159, 639, 1119])).toEqual([0, 159, 639, 1119]);
   });
 
   it('keeps the corner of a 90 degree turn', () => {
@@ -45,7 +65,7 @@ describe('simplifyTrack', () => {
     for (let i = 1; i <= 50; i++) pts.push(pt((50 + i) * 30, 40 + i * 0.01, -99.5));
     const out = simplifyTrack(pts, DEFAULT_SIMPLIFY);
     expect(out.map((p) => p.t)).toContain(50 * 30);
-    expect(out.length).toBeLessThanOrEqual(4);
+    expect(out.length).toBeLessThanOrEqual(9);
   });
 
   it('keeps both points around a ground to airborne transition', () => {
@@ -56,6 +76,11 @@ describe('simplifyTrack', () => {
     const ts = out.map((p) => p.t);
     expect(ts).toContain(19 * 30);
     expect(ts).toContain(20 * 30);
+  });
+
+  it('stays within tolerance of what it drops after keeping a point for its time', () => {
+    const pts = [[0, 10_000], [480, 10_090], [500, 9_910], [960, 10_000]].map(([t, altFt]) => pt(t, 0, t / 10_000, altFt));
+    expect(simplifyTrack(pts, DEFAULT_SIMPLIFY)).toEqual(pts);
   });
 
   it('returns short inputs unchanged', () => {
@@ -89,7 +114,8 @@ describe('markHours', () => {
 
   it('survives simplification', () => {
     const straight = Array.from({ length: 500 }, (_, i) => pt(i * 30 + 7, 40, -100 + i * 0.01));
-    expect(simplifyTrack(markHours(straight), DEFAULT_SIMPLIFY, onTheHour).map((p) => p.t)).toEqual([7, 3600, 7200, 10800, 14400, 14977]);
+    expect(simplifyTrack(markHours(straight), DEFAULT_SIMPLIFY, onTheHour).map((p) => p.t))
+      .toEqual(expect.arrayContaining([7, 3600, 7200, 10800, 14400, 14977]));
   });
 });
 

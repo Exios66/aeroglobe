@@ -1,8 +1,9 @@
 import {
   BillboardCollection, Cartesian2, Cartesian3, Color, NearFarScalar, PointPrimitiveCollection, VerticalOrigin, type Viewer,
 } from 'cesium';
-import { HIDDEN, PROJECTED, SILENCE_LIMIT_S, type Fleet } from '../sim/fleet';
+import { HIDDEN, PROJECTED, type Fleet } from '../sim/fleet';
 import { toNormal } from '../sim/geodesy';
+import { SILENCE_LIMIT_S, stretchesOf } from '../sim/silence';
 import { PROJECTION_HORIZON_S } from '../sim/timeWindow';
 import { fleetRgb, type AltitudePalette } from '../theme/altitude';
 import type { Theme } from '../hooks/useTheme';
@@ -34,6 +35,8 @@ export interface PathPoint {
 
 /** Enough for a point every 20 s over a six-hour flight. */
 const MAX_PATH_POINTS = 1200;
+/** A crossing is a plain great circle. */
+const CROSSING_POINTS = 60;
 /** Between observations the path is sampled this often, in seconds. */
 const FINE_STEP_S = 6;
 const PROJECTED_STEP_S = 30;
@@ -48,14 +51,26 @@ const TICKS_FROM_HEIGHT_M = 60_000;
 const TEXT = "11px B612, 'Segoe UI', sans-serif";
 const TEXT_STRONG = "bold 14px B612, 'Segoe UI', sans-serif";
 
-/** The recorded path exactly as the aircraft flies it, from its first observation to its last. */
-export function recordedPath(fleet: Fleet, flight: Flight, limit = MAX_PATH_POINTS): PathPoint[] {
-  const observed = (flight.track ?? []).map((point) => point.timestamp).filter(Number.isFinite);
+/**
+ * The recorded path exactly as the aircraft flies it, from its first observation to its last. It is in pieces, to
+ * tell apart where it was recorded and where it crossed out of range, and has a gap where nothing is known of it.
+ */
+export function recordedPaths(fleet: Fleet, flight: Flight, limit = MAX_PATH_POINTS): { path: PathPoint[]; crossing: boolean }[] {
+  const track = (flight.track ?? []).filter((point) => Number.isFinite(point.timestamp));
+  return stretchesOf(track)
+    .map(({ points, crossing }) => {
+      const share = crossing ? CROSSING_POINTS : Math.ceil((limit * points.length) / track.length);
+      return { path: stretchPath(fleet, flight, points.map((point) => point.timestamp), share), crossing };
+    })
+    .filter(({ path }) => path.length > 1);
+}
+
+function stretchPath(fleet: Fleet, flight: Flight, observed: number[], limit: number): PathPoint[] {
   if (observed.length < 2) return [];
   const start = Math.min(...observed);
   const end = Math.max(...observed);
   if (end <= start) return [];
-  const step = Math.max(FINE_STEP_S, (end - start) / (limit - 1));
+  const step = Math.max(FINE_STEP_S, (end - start) / Math.max(1, limit - 1));
   // Keep each observation while there is room, so the line passes through every recorded point.
   const times = new Set<number>([start, end]);
   const steps = Math.floor((end - start) / step);
@@ -163,21 +178,21 @@ export function createSelectionLayer(viewer: Viewer): SelectionLayer {
       parts.push(rings);
     }
 
-    const recorded = recordedPath(fleet, flight);
-    if (recorded.length > 1) {
+    const paths = recordedPaths(fleet, flight);
+    for (const { path: recorded, crossing } of paths) {
       const top = recorded.map((point) => positionOf(point));
       const ground = recorded.map((point) => positionOf(point, 0));
       parts.push(createWall(recorded.map((point, i) => ({
         top: top[i],
         ground: ground[i],
         color: altitudeColor(point, 1),
-        minutes: (point.time - recorded[0].time) / 60,
+        minutes: (point.time - paths[0].path[0].time) / 60,
         altitudeFt: metersToFeet(point.altitudeM),
-      })), theme === 'day' ? 1 : 0.85));
+      })), (theme === 'day' ? 1 : 0.85) * (crossing ? 0.35 : 1)));
       parts.push(createLines([{ positions: ground, colors: line.withAlpha(0.2), width: 1 }], 'solid'));
-      parts.push(createLines(
-        [{ positions: top, colors: recorded.map((point) => altitudeColor(point, 1)), width: 3 }], 'solid', 1.2, ink.halo,
-      ));
+      parts.push(crossing
+        ? createLines([{ positions: top, colors: recorded.map((point) => altitudeColor(point, 0.75)), width: 2.4 }], 'dashed', 0.6, ink.halo)
+        : createLines([{ positions: top, colors: recorded.map((point) => altitudeColor(point, 1)), width: 3 }], 'solid', 1.2, ink.halo));
     }
 
     const projected = project ? projectedPath(fleet, flight) : [];

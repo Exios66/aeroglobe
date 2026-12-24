@@ -60,7 +60,7 @@ function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourSt
     };
   }
   const rank = flight === insights.fastest ? 'The fastest aircraft'
-    : `The fastest ${daylit?.fastest ? 'aircraft in daylight' : 'flight in daylight with a known operator'}`;
+    : daylit?.fastest ? 'The fastest aircraft in daylight' : 'A fast flight in daylight';
   const wind = (flight.velocity ?? 0) > 285
     ? 'Ground speed includes the wind, and only a strong tailwind makes an airliner this quick.'
     : 'Ground speed includes the wind.';
@@ -76,7 +76,7 @@ function flightStop(insights: SkyInsights, { units, kind }: TourContext): TourSt
 /** The guided views, with counts from the loaded data. Stops with nothing to show are left out. */
 export function tourStops(insights: SkyInsights, context: TourContext): TourStop[] {
   const { kind, clock, sunlight, projects, recordedEnd, palette } = context;
-  const { light, northAtlantic, busiest, time } = insights;
+  const { light, northAtlantic, northAtlanticUnheard, busiest, time } = insights;
   const at = formatClockWithZone(time, clock);
   const live = kind === 'live';
   const simulated = kind === 'simulated';
@@ -96,10 +96,10 @@ export function tourStops(insights: SkyInsights, context: TourContext): TourStop
   if (northAtlantic > 0 && !simulated) {
     stops.push({
       id: 'atlantic',
-      title: 'The gap over the North Atlantic',
+      title: northAtlantic < SPARSE ? 'The gap over the North Atlantic' : 'Crossing the North Atlantic',
       body: northAtlantic < SPARSE
         ? `Only ${count(northAtlantic)} aircraft ${live ? 'show' : 'showed'} between Ireland and Newfoundland, on one of the busiest ocean crossings there is. The receivers behind this data stand on land, so aircraft drop out of sight a few hundred kilometres offshore.`
-        : `${count(northAtlantic)} aircraft ${live ? 'are' : 'were'} between Ireland and Newfoundland, on one of the busiest ocean crossings there is.`,
+        : `${count(northAtlantic)} aircraft ${live ? 'are' : 'were'} between Ireland and Newfoundland, on one of the busiest ocean crossings there is.${northAtlanticUnheard === 0 ? '' : ' The fainter ones were out of range, and are drawn on the way from their last report to the next.'}`,
       view: {
         longitude: (NORTH_ATLANTIC.west + NORTH_ATLANTIC.east) / 2,
         latitude: (NORTH_ATLANTIC.south + NORTH_ATLANTIC.north) / 2,
@@ -124,7 +124,7 @@ export function tourStops(insights: SkyInsights, context: TourContext): TourStop
     title: projects ? `What is ${simulated ? 'simulated' : 'recorded'}, and what is projected` : `Move through the ${dataName}`,
     body: projects
       ? `The solid part of the time track below ${simulated ? 'comes from the generated sample' : 'was observed'}, up to ${formatClockWithZone(recordedEnd, clock, true)}. After that, aircraft are carried along their last heading and speed. The hatched band widens as those positions become less certain.`
-      : `Everything on the time track below ${simulated ? 'was generated for this sample day' : 'was observed'}. Drag the marker to any moment, or change how fast the clock runs.`,
+      : `Everything on the time track below was ${simulated ? 'generated for this sample day' : 'recorded'}. Drag the marker to any moment, or change how fast the clock runs.`,
     view: null,
   });
 

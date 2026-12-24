@@ -140,9 +140,9 @@ describe('adsblol build CLI', () => {
   });
 
   it('passes build options and removes a custom work directory after success', async () => {
-    await runCli([...args, '--work-dir', 'downloads with spaces', '--window', '7', '--tz', 'tz.geojson', '--featured']);
-    expect(adsblolSource).toHaveBeenCalledExactlyOnceWith('downloads with spaces');
-    expect(buildDay).toHaveBeenCalledExactlyOnceWith({ date, source, outDir: 'data-out', now: expect.any(Date), window: 7, maxBytesGz: 2_000_000, featured: true, tzInput: 'tz.geojson', refInputsDir: 'pipeline/inputs' });
+    await runCli([...args, '--work-dir', 'downloads with spaces', '--window', '7', '--tz', 'tz.geojson', '--featured', '--archive', 'parts']);
+    expect(adsblolSource).toHaveBeenCalledExactlyOnceWith('downloads with spaces', 'parts');
+    expect(buildDay).toHaveBeenCalledExactlyOnceWith({ date, source, outDir: 'data-out', now: expect.any(Date), window: 7, maxBytesGz: 3_000_000, featured: true, tzInput: 'tz.geojson', refInputsDir: 'pipeline/inputs' });
     expect(rm).toHaveBeenCalledExactlyOnceWith('downloads with spaces', { recursive: true, force: true });
     expect(vi.mocked(buildDay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(rm).mock.invocationCallOrder[0]);
   });
@@ -151,7 +151,7 @@ describe('adsblol build CLI', () => {
     vi.stubEnv('DATA_DAYS', '5');
     await runCli(args);
     const workDir = join(tmpdir(), `adsblol-${date}`);
-    expect(adsblolSource).toHaveBeenCalledWith(workDir);
+    expect(adsblolSource).toHaveBeenCalledWith(workDir, undefined);
     expect(buildDay).toHaveBeenCalledWith(expect.objectContaining({ window: 5, featured: false }));
     expect(rm).toHaveBeenCalledWith(workDir, { recursive: true, force: true });
   });

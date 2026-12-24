@@ -37,10 +37,10 @@ describe('segmentFlights', () => {
   const noAirports = new AirportIndex([]);
 
   it.each([
-    [1800, 5001, 1], [1801, 5000, 1], [1800, 5000, 1],
-    [1801, 5001, 2], [1801, -5001, 2], [3600, 0, 1],
-  ])('gap %s s and altitude change %s ft yield %s flights', (dt, dAlt, count) => {
-    const input = track([point(0, 10000), point(dt, 10000 + dAlt)]);
+    // One hour at 100 kt is 1.667 degrees along the equator.
+    [1800, 0, 1], [1801, 0, 2], [3600, 0, 2], [3600, 0.9, 2], [3600, 1.1, 1], [3600, 1.667, 1], [36_000, 16.67, 1],
+  ])('a silence of %s s over %s degrees yields %s flights', (dt, lon, count) => {
+    const input = track([point(0, 10000), point(dt, 3000, { lon })]);
     const result = segmentFlights(input, FIXTURE_DATE, noAirports, new Set());
     expect(result.flights).toHaveLength(count);
     expect(Array.from(result.flightOf)).toEqual(count === 1 ? [0, 0] : [0, 1]);
@@ -87,6 +87,11 @@ describe('segmentFlights', () => {
     expect(result.flights[0]).toMatchObject({ km: 222, maxAltFt: 2000, hours: [0, 1] });
   });
 
+  it('lists the hours a flight crossed out of range, since their files hold it too', () => {
+    const input = track([point(3000, 35_000, { lon: 0, gsKt: 460 }), point(13_000, 35_000, { lon: 21, gsKt: 460 })]);
+    expect(segmentFlights(input, FIXTURE_DATE, noAirports, new Set()).flights.map((f) => f.hours)).toEqual([[0, 1, 2, 3]]);
+  });
+
   it('normal: one flight KORD to KDEN', () => {
     const { flights } = seg('normal');
     expect(flights).toHaveLength(1);
@@ -107,10 +112,20 @@ describe('segmentFlights', () => {
     expect([flights[1].dep.ap, flights[1].arr.ap]).toEqual(['KDEN', 'KLAX']);
   });
 
-  it('gap: two flights, second has unknown departure', () => {
-    const { flights } = seg('gap');
+  it('gap: one flight, since it came out of the silence where it would have flown', () => {
+    expect(seg('gap').flights).toHaveLength(1);
+  });
+
+  it('starts a second flight, from an unknown airport, where an aircraft must have been down', () => {
+    const { flights } = segmentFlights(track([point(0, 9000), point(7200, 9000)]), FIXTURE_DATE, noAirports, new Set());
+    expect(flights.map(({ dep, arr }) => [dep.conf, arr.conf])).toEqual([['unknown', 'unknown'], ['unknown', 'unknown']]);
+  });
+
+  it('judges a silence by the rounded speeds that the app reads', () => {
+    // 58.4 kt is just above the slowest flying speed and the 58 kt in the hour file just below it.
+    const slow = (t: number, lon: number) => ({ ...point(t, 9000), lat: 0, lon, gsKt: 58.4 });
+    const { flights } = segmentFlights(track([slow(3000, 0), slow(12_000, 2.4)]), FIXTURE_DATE, noAirports, new Set());
     expect(flights).toHaveLength(2);
-    expect(flights[1].dep.conf).toBe('unknown');
   });
 
   it('groundonly: no flights, all points -1', () => {
@@ -141,16 +156,16 @@ describe('segmentFlights', () => {
     expect(Math.max(...flightOf)).toBe(flights.length - 1);
   });
 
-  it('pins the fixture flight total at 11', () => {
+  it('pins the fixture flight total at 10', () => {
     const counts: Record<string, number> = {};
     for (const [name, tr] of Object.entries(fx)) {
       const track = normalizeTrace(tr);
       if (track) counts[name.replace('.json', '')] = segmentFlights(track, FIXTURE_DATE, airports, airlines).flights.length;
     }
     expect(counts).toMatchObject({
-      normal: 1, multileg: 2, gap: 2, groundonly: 0, antimeridian: 1,
+      normal: 1, multileg: 2, gap: 1, groundonly: 0, antimeridian: 1,
       glitch: 1, hourboundary: 1, midnight: 1, turnaround: 2,
     });
-    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(11);
+    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(10);
   });
 });

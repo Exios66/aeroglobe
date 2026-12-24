@@ -5,6 +5,7 @@ import { formatClockWithZone, formatSpan } from '../timeline/clock';
 
 /** A picture older than this is a recording, whatever its source is called. */
 const LIVE_WITHIN_MS = 2 * 60_000;
+const HALF_HOUR_MS = 30 * 60_000;
 
 export type SourceKind = 'live' | 'recording' | 'simulated' | 'unknown';
 
@@ -41,6 +42,8 @@ interface Picture {
   total: number;
   /** Aircraft in the data. Some are not on the globe: not heard from yet, or no longer. */
   loaded: number;
+  /** How many of those have a report of their own within `range`. In a full day others only cross it, out of range. */
+  heard: number;
   /** Unix milliseconds on the clock; null before the first tick. */
   time: number | null;
   range: TimeWindow | null;
@@ -49,22 +52,26 @@ interface Picture {
 }
 
 /** What the globe is showing, in words; `projected` is set once the clock passes the recording. */
-export function describePicture({ source, stale, shown, total, loaded, time, range, clock, now }: Picture): {
+export function describePicture({ source, stale, shown, total, loaded, heard, time, range, clock, now }: Picture): {
   text: string;
   projected: string | null;
   note: string | null;
 } {
   const number = (value: number) => value.toLocaleString('en-GB');
   const count = shown === total ? `${number(total)} aircraft` : `${number(shown)} of ${number(total)} aircraft`;
-  const recorded = shown === total && total < loaded ? `${count} on the globe, of ${number(loaded)}` : `${count},`;
   const observed = range ? Math.min(range.recordedEnd, time ?? range.recordedEnd) : time;
   const when = observed === null ? '' : ` on ${formatDay(observed, clock)} at ${formatClockWithZone(observed, clock)}`;
+  const partial = shown === total && total < loaded;
+  const hourly = partial && range !== null && range.recordedEnd - range.start > HALF_HOUR_MS;
+  const recorded = hourly
+    ? `${count} on the globe. ${sourceName(source)} recorded ${number(heard)} in the hour from ${formatClockWithZone(range.start, clock)} on ${formatDay(range.start, clock)}`
+    : `${partial ? `${count} on the globe, of ${number(loaded)}` : `${count},`} recorded by ${sourceName(source)}${when}`;
   const kind = sourceKind(source, stale, range?.recordedEnd ?? time, now);
   const { missingHours } = splitSource(source);
 
   const text = {
     live: `${count}, live from OpenSky`,
-    recording: `${recorded} recorded by ${sourceName(source)}${when}`,
+    recording: recorded,
     simulated: `${count} in a simulated sample day${when && `, ${when.slice(4)}`}`,
     unknown: `${count}, source not stated${when && `, ${when.slice(4)}`}`,
   }[kind];
