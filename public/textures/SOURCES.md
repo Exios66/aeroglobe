@@ -15,7 +15,7 @@ Up close, the satellite style also asks NASA's [GIBS](https://nasa-gibs.github.i
 | `VIIRS_CityLights_2012` | City lights at 500 m per pixel |
 | `Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual`, year 1999 | Land at 30 m per pixel. It is about 27 years old, so newer airports, harbors and islands are missing |
 | `Landsat_WELD_CorrectedReflectance_Bands743_Global_Annual`, year 1999 | The same picture in infrared, to tell water from land. Not shown |
-| `MODIS_Water_Mask` | Where there is water, at 250 m per pixel. Not shown |
+| `MODIS_Water_Mask` | Where there is water. Made at 250 m per pixel, used here at about 600 m. Not shown |
 
 We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS). Landsat imagery courtesy of NASA Goddard Space Flight Center and the U.S. Geological Survey.
 

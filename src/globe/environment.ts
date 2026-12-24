@@ -280,7 +280,7 @@ const CLOSE = {
   terrainLevel: DETAIL_LEVEL,
 };
 
-/** NASA's map of water at 250 m, from the MODIS satellites: opaque where there is any, inland as well. */
+/** NASA's map of water, from the MODIS satellites: opaque where there is any, inland as well. */
 const WATER_MAP = `${GIBS}/MODIS_Water_Mask/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png`;
 
 /** Fills in the address of one tile. */
@@ -333,6 +333,8 @@ export function createEnvironment(viewer: Viewer): Environment {
   /** Identifies what each slot was made from, so that it is rebuilt only when that changes. */
   const made = new Map<Slot, string>();
   const tilers = new Map<Slot, CanvasTileProvider>();
+  /** Stops what the close picture still has to fetch. */
+  let closeWork = new AbortController();
   /** Slots whose source could not be reached; not tried again until the page is reloaded. */
   const unreachable = new Set<Slot>();
   let current: { settings: DisplaySettings; theme: Theme } | null = null;
@@ -380,6 +382,7 @@ export function createEnvironment(viewer: Viewer): Environment {
   const drop = (slot: Slot) => {
     tilers.get(slot)?.cancel();
     tilers.delete(slot);
+    if (slot === 'dayClose') closeWork.abort();
     const layer = placed.get(slot);
     if (layer) globe.imageryLayers.remove(layer, true);
     placed.delete(slot);
@@ -518,12 +521,14 @@ export function createEnvironment(viewer: Viewer): Environment {
         place('dayClose', theme, () => {
           const { url, maximumLevel } = CLOSE;
           const infraredUrl = tileUrl(CLOSE.infrared);
-          const seaOf = seaTiles(tileUrl(DETAIL.dayDetail), tileUrl(WATER_MAP), theme);
+          closeWork = new AbortController();
+          const { signal } = closeWork;
+          const seaOf = seaTiles(tileUrl(DETAIL.dayDetail), tileUrl(WATER_MAP), theme, signal);
           return remote('dayClose', new UrlTemplateImageryProvider({ url, maximumLevel }), async (tile, x, y, level) => {
             // Near the poles, where the map projection is stretched, a level the sea has too will do.
             const levels = Math.max(0, level - DETAIL_LEVEL);
             const sea = await seaOf(x >> levels, y >> levels, level - levels);
-            const infrared = () => loadPatiently(infraredUrl(x, y, level));
+            const infrared = () => loadPatiently(infraredUrl(x, y, level), signal);
             return landsatTile(tile, infrared, sea, partOfAncestor(x, y, levels, sea?.colour.width ?? 0), theme);
           });
         }, { minimumTerrainLevel: CLOSE.terrainLevel });

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blankEast, globeCredits, lampStrength, outlineStrength } from '../../src/globe/environment';
 import {
-  dayGrade, infraredWater, lampGrade, landsatGrade, narrowStars, partOfAncestor, seaTiles, skyGrade, splitSea,
+  dayGrade, lampGrade, landsatGrade, landsatWater, missingPixels, narrowStars, partOfAncestor, seaTiles, skyGrade, splitSea,
+  stretchEast, withMargin,
   type Sea,
 } from '../../src/globe/pictures';
 
@@ -109,20 +110,32 @@ describe('picture grading', () => {
 });
 
 describe('the close picture of the land', () => {
-  // Bands 7, 4 and 3, sampled from Landsat's infrared tiles.
   type Rgb = [number, number, number];
+  // Bands 7, 4 and 3, sampled from Landsat's infrared tiles.
   const WATER: Rgb = [0, 1, 49];
   const FOREST: Rgb = [11, 165, 69];
   const CONCRETE: Rgb = [137, 126, 140];
   const SNOW: Rgb = [10, 236, 250];
 
-  it('tells water from land in infrared, whatever is in the water', () => {
-    for (const [name, band7, band4] of [['a silty river', 0, 1], ['an estuary', 4, 16], ['a mud flat awash', 10, 30]] as const) {
-      expect(infraredWater(band7, band4, 1), name).toBe(1);
-    }
-    for (const [band7, band4] of [FOREST, CONCRETE, SNOW, [60, 80, 90]]) expect(infraredWater(band7, band4, 1)).toBe(0);
-    // Deep shade in the mountains is as dark, and has no water near it.
-    expect(infraredWater(8, 11, 0)).toBe(0);
+  it('tells water from the land that is as dark, or as pale', () => {
+    // True colour and infrared.
+    const water: [string, Rgb, Rgb][] = [
+      ['a bay', [50, 87, 67], WATER], ['the Hudson', [60, 75, 50], [0, 7, 73]],
+      ['the Parana, full of silt', [163, 157, 127], [54, 90, 158]], ['the Yangtze', [181, 173, 159], [43, 98, 163]],
+    ];
+    for (const [name, rgb, infrared] of water) expect(landsatWater(...rgb, infrared, 1, 1), name).toBeGreaterThan(0.9);
+    const land: [string, Rgb, Rgb][] = [
+      ['forest', [47, 71, 29], FOREST], ['the airport of Incheon', [163, 157, 131], [100, 96, 133]],
+      ['the airport of Changi', [208, 196, 171], [181, 157, 188]], ['the airport of Haneda', [123, 130, 107], [88, 112, 129]],
+    ];
+    for (const [name, rgb, infrared] of land) expect(landsatWater(...rgb, infrared, 1, 1), name).toBeLessThan(0.1);
+    // Black lava by the airport of Kona, beside the sea; a harbour the map has as land.
+    expect(landsatWater(121, 116, 110, [38, 31, 127], 0, 1)).toBeLessThan(0.1);
+    expect(landsatWater(20, 60, 45, WATER, 0, 1)).toBe(1);
+    expect(landsatWater(20, 60, 45, WATER, 0, 0)).toBe(0);
+    // Mountain shade is the blue of the sky, and a doubtful patch on the map; a small lake is not.
+    expect(landsatWater(30, 50, 75, [4, 3, 72], 0.5, 0)).toBe(0);
+    expect(landsatWater(60, 80, 62, [4, 3, 72], 0.5, 0)).toBe(1);
   });
 
   it('comes close to the colours of the picture it replaces', () => {
@@ -138,25 +151,22 @@ describe('the close picture of the land', () => {
   });
 
   const BLUE = [9, 20, 60];
-  /** Grades one Landsat pixel, given its infrared and what is known of the water there: is it water, and how far out. */
-  const over = (rgb: number[], infrared: Rgb | null, mask: [number, number]) => {
+  /** Grades one Landsat pixel, given its infrared and what the mask holds there. */
+  const over = (rgb: number[], infrared: Rgb | null, mask: Rgb) => {
     const pixels = Uint8ClampedArray.from([...rgb, 255]);
     landsatGrade('night')(pixels, infrared && Uint8ClampedArray.from([...infrared, 255]), {
       colour: Uint8ClampedArray.from([...BLUE, 255]),
-      mask: Uint8ClampedArray.from([...mask, 0, 255]),
+      mask: Uint8ClampedArray.from([...mask, 255]),
     });
     return [...pixels];
   };
-  const INLAND: [number, number] = [0, 0];
-  const SHORE: [number, number] = [255, 128];
-  const OPEN_SEA: [number, number] = [255, 255];
+  const INLAND: Rgb = [0, 0, 0];
+  const SHORE: Rgb = [255, 255, 0];
+  const OPEN_SEA: Rgb = [255, 255, 255];
 
-  it('paints silty and hazy water with the water of the other picture, and leaves dark forest alone', () => {
-    // The Hudson, San Francisco Bay and haze off Hong Kong.
+  it('paints the water with that of the other picture, and leaves the land alone', () => {
     for (const rgb of [[60, 75, 50], [50, 87, 67], [107, 143, 133]]) expect(over(rgb, WATER, SHORE), rgb.join()).toEqual([...BLUE, 255]);
-    const forest = over([10, 43, 24], FOREST, SHORE);
-    expect(forest).toEqual(over([10, 43, 24], FOREST, INLAND));
-    expect(forest[1]).toBeGreaterThan(forest[2]);
+    expect(over([10, 43, 24], FOREST, SHORE)).toEqual(over([10, 43, 24], FOREST, INLAND));
     // An airport built on land that the map of water does not know yet.
     expect(over([176, 157, 127], CONCRETE, SHORE)).toEqual(over([176, 157, 127], CONCRETE, INLAND));
     // Shade in the mountains, far from water.
@@ -170,29 +180,68 @@ describe('the close picture of the land', () => {
   });
 
   it('keeps snow white, in the sun and in shade', () => {
-    const [r, g, b] = over([255, 255, 255], SNOW, INLAND);
     const wanted = graded(dayGrade('night'), [250, 250, 250]);
-    for (const [c, value] of [r, g, b].entries()) expect(Math.abs(value - wanted[c])).toBeLessThan(6);
+    // The brightest snow is white in band 7 too.
+    for (const infrared of [SNOW, [223, 254, 253] as Rgb]) {
+      const snow = over([255, 255, 255], infrared, INLAND);
+      for (let c = 0; c < 3; c++) expect(Math.abs(snow[c] - wanted[c])).toBeLessThan(6);
+    }
     const shade = over([149, 178, 208], [6, 150, 180], INLAND);
     expect(shade[2]).toBeGreaterThanOrEqual(shade[0]); // not khaki
     expect(shade[1]).toBeGreaterThan(80);
   });
 
-  it('is transparent where Landsat has no picture of the land, or only some of its channels', () => {
-    expect(over([0, 0, 0], [0, 0, 0], INLAND)[3]).toBe(0);
-    expect(over([0, 1, 0], WATER, SHORE)).toEqual([...BLUE, 255]); // black water
-    // The end of a strip in the Atacama, where only red is left.
-    expect(over([118, 0, 0], [112, 119, 147], INLAND)[3]).toBe(0);
-    expect(over([132, 54, 32], [111, 120, 159], INLAND)[3]).toBe(0);
-    expect(over([224, 170, 110], [200, 170, 190], INLAND)[3]).toBe(255); // red desert
+  /** A square of one colour, with `spot` in the pixels that `where` picks. */
+  const square = (size: number, rgb: number[], spot: number[], where: (x: number, y: number) => boolean) => (
+    Uint8ClampedArray.from({ length: size * size * 4 }, (_, i) => {
+      const n = Math.floor(i / 4);
+      return [...(where(n % size, Math.floor(n / size)) ? spot : rgb), 255][i % 4];
+    })
+  );
+  const DESERT = { rgb: [200, 180, 150], infrared: [180, 170, 175] };
+  const count = (missing: Uint8Array, kind: number) => missing.filter((value) => value === kind).length;
+
+  it('finds where Landsat has no picture, or only some of its channels', () => {
+    const size = 64;
+    const strip = (x: number) => x >= 10 && x < 20;
+    // A whole strip without a picture, in dark forest.
+    expect(count(missingPixels(square(size, [47, 71, 29], [0, 0, 0], strip), square(size, FOREST, [0, 0, 0], strip), size), 1)).toBe(640);
+    // A small lake there, or shade, is as black, and stays; so does one black pixel in the desert, but as a gap.
+    const pond = (x: number, y: number) => x < 12 && y < 12;
+    expect(count(missingPixels(square(size, [47, 71, 29], [0, 0, 0], pond), square(size, FOREST, [0, 0, 0], pond), size), 1)).toBe(0);
+    const one = (x: number, y: number) => x === 5 && y === 5;
+    expect(count(missingPixels(square(size, DESERT.rgb, [0, 0, 0], one), square(size, DESERT.infrared, [0, 0, 0], one), size), 1)).toBe(1);
+    // The end of a strip in the Atacama, where red goes on alone.
+    const tooth = (x: number, y: number) => x < 6 && y === 3;
+    expect(count(missingPixels(square(size, DESERT.rgb, [118, 0, 0], tooth), square(size, DESERT.infrared, [112, 119, 147], tooth), size), 2)).toBe(6);
+    // A field with little blue has all of its channels.
+    expect(count(missingPixels(square(size, [40, 67, 24], [40, 67, 24], one), square(size, [73, 184, 92], [73, 184, 92], one), size), 2)).toBe(0);
   });
 
-  it('makes do without the infrared picture, or without the water', () => {
+  it('is transparent where there is no picture, except beside water', () => {
+    const size = 32;
+    const black = square(size, [0, 0, 0], [0, 0, 0], () => true);
+    const alpha = (mask: Rgb) => {
+      const pixels = black.slice();
+      landsatGrade('night')(pixels, black, { colour: square(size, BLUE, BLUE, () => true), mask: square(size, mask, mask, () => true) });
+      return [...pixels.slice(0, 4)];
+    };
+    expect(alpha(INLAND)[3]).toBe(0);
+    expect(alpha(SHORE)).toEqual([...BLUE, 255]);
+    expect(alpha([0, 128, 0])).toEqual([...BLUE, 255]);
+  });
+
+  it('makes do without the infrared picture, or without the colour of the water', () => {
     expect(over([107, 143, 133], null, OPEN_SEA)).toEqual([...BLUE, 255]);
     expect(over([92, 105, 70], null, INLAND)[2]).toBeLessThan(BLUE[2]);
-    const pixels = Uint8ClampedArray.from([92, 105, 70, 255, 0, 0, 0, 255]);
-    landsatGrade('night')(pixels, null, null);
-    expect([pixels[3], pixels[7]]).toEqual([255, 0]);
+    const alone = (rgb: Rgb, infrared: Rgb | null) => {
+      const pixels = Uint8ClampedArray.from([...rgb, 255]);
+      landsatGrade('night')(pixels, infrared && Uint8ClampedArray.from([...infrared, 255]), null);
+      return pixels[3];
+    };
+    expect(alone([50, 87, 67], WATER)).toBe(0);
+    expect(alone([92, 105, 70], CONCRETE)).toBe(255);
+    expect(alone([92, 105, 70], null)).toBe(0);
   });
 
   it('finds the water of the other picture, and how far from the shore it is', () => {
@@ -207,9 +256,10 @@ describe('the close picture of the land', () => {
     const { water, mask } = splitSea(pixels, map, size, 'night');
     const at = (data: Uint8ClampedArray, x: number, y: number) => [...data.slice((y * size + x) * 4, (y * size + x) * 4 + 4)];
     expect(at(mask, 2, 10)).toEqual([0, 0, 0, 255]);
-    expect(at(mask, 7, 10)).toEqual([0, 96, 0, 255]);
-    expect(at(mask, 8, 10)[1]).toBeGreaterThan(128);
-    expect(at(mask, 9, 10)).toEqual([255, 255, 0, 255]);
+    expect(at(mask, 6, 10)[1]).toBeLessThan(at(mask, 7, 10)[1]);
+    expect(at(mask, 7, 10)[1]).toBe(255);
+    expect(at(mask, 8, 10)).toEqual([255, 255, 0, 255]);
+    expect(at(mask, 12, 10)).toEqual([255, 255, 255, 255]);
     expect(at(water, 2, 10)[3]).toBe(0);
     expect(at(water, 8, 10)[3]).toBe(0); // part land: the water beside it will do
     const [r, g, b, alpha] = at(water, 9, 10);
@@ -220,6 +270,39 @@ describe('the close picture of the land', () => {
     expect(one([10, 27, 61])).toBe(255);
     expect(one([40, 130, 140])).toBe(255);
     expect(one([48, 56, 26])).toBe(0);
+  });
+
+  it('does not trust the map of water on ice shelves, salt flats and mountain shade', () => {
+    const size = 24;
+    const middle = (12 * size + 12) * 4;
+    const mask = (rgb: number[], wet: (x: number, y: number) => boolean, alpha = 255) => {
+      const map = new Uint8ClampedArray(size * size * 4);
+      for (let n = 0; n < size * size; n++) map[n * 4 + 3] = wet(n % size, Math.floor(n / size)) ? alpha : 0;
+      return [...splitSea(square(size, rgb, rgb, () => false), map, size, 'night').mask.slice(middle, middle + 3)];
+    };
+    const all = () => true;
+    const patch = (x: number, y: number) => Math.abs(x - 12) < 3 && Math.abs(y - 12) < 3;
+    expect(mask([10, 27, 61], all)).toEqual(OPEN_SEA);
+    expect(mask([72, 71, 36], all)).toEqual(OPEN_SEA); // silt, far from the shore
+    expect(mask([241, 241, 241], all)).toEqual(INLAND); // the Ross ice shelf
+    expect(mask([192, 180, 165], all)).toEqual(SHORE); // Lake Eyre: for the infrared to decide
+    expect(mask([55, 55, 36], patch)).toEqual([128, 0, 0]); // shade
+    expect(mask([10, 27, 61], patch)[0]).toBe(255); // a lake
+    expect(mask([10, 27, 61], all, 128)).toEqual(SHORE); // where the map is blank
+  });
+
+  it('joins a tile with the edges of its neighbours, and does without those that are missing', () => {
+    const tile = (value: number) => new Uint8ClampedArray(2 * 2 * 4).map((_, i) => value * 10 + Math.floor(i / 4));
+    const around = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (n === 5 ? null : tile(n)));
+    const joined = withMargin(around, 2, 1).filter((_, i) => i % 4 === 0);
+    expect([...joined]).toEqual([3, 12, 13, 22, 31, 40, 41, 41, 33, 42, 43, 43, 61, 70, 71, 80]);
+  });
+
+  it('fills the blank columns at the date line', () => {
+    const pixels = Uint8ClampedArray.from({ length: 4 * 4 * 4 }, (_, i) => Math.floor(i / 4));
+    stretchEast(pixels, 4, 2);
+    expect([...pixels.filter((_, i) => i % 4 === 0)]).toEqual([0, 1, 1, 1, 4, 5, 5, 5, 8, 9, 9, 9, 12, 13, 13, 13]);
+    expect([...stretchEast(Uint8ClampedArray.from([1, 2, 3, 4]), 1, 0)]).toEqual([1, 2, 3, 4]);
   });
 
   it('colours murky water alike whatever the compression made of it, so that tiles meet without a seam', () => {
@@ -235,21 +318,34 @@ describe('the close picture of the land', () => {
     expect(partOfAncestor(7, 5, 0, 256)).toEqual({ left: 0, top: 0, side: 256 });
   });
 
-  it('asks for a sea tile once at a time, tries again, and does not remember a failure', async () => {
+  it('asks for a sea tile and its neighbours once at a time, and tries again a minute after a failure', async () => {
     vi.useFakeTimers();
     try {
       const fetched = vi.fn().mockResolvedValue({ ok: false, status: 503 });
       vi.stubGlobal('fetch', fetched);
       const address = (kind: string) => (x: number, y: number, level: number) => `${kind}/${level}/${y}/${x}`;
-      const tile = seaTiles(address('sea'), address('map'), 'night');
-      const both = Promise.all([tile(3, 4, 8), tile(3, 4, 8)]);
-      await vi.runAllTimersAsync();
+      const work = new AbortController();
+      const tile = seaTiles(address('sea'), address('map'), 'night', work.signal);
+      const both = Promise.all([tile(0, 4, 8), tile(0, 4, 8)]);
+      await vi.advanceTimersByTimeAsync(5000);
       await expect(both).resolves.toEqual([null, null]);
-      expect(fetched.mock.calls.map(([url]) => url).sort()).toEqual([...Array(3).fill('map/8/4/3'), ...Array(3).fill('sea/8/4/3')]);
-      const again = tile(3, 4, 8);
-      await vi.runAllTimersAsync();
+      const urls = fetched.mock.calls.map(([url]) => url as string);
+      expect(urls).toHaveLength(9 * 2 * 3);
+      // Around the date line, and three times each.
+      expect(new Set(urls).size).toBe(18);
+      expect(urls).toContain('sea/8/3/255');
+      await expect(tile(0, 4, 8)).resolves.toBeNull();
+      expect(fetched).toHaveBeenCalledTimes(54);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const again = tile(0, 4, 8);
+      await vi.advanceTimersByTimeAsync(5000);
       await expect(again).resolves.toBeNull();
-      expect(fetched).toHaveBeenCalledTimes(12);
+      expect(fetched).toHaveBeenCalledTimes(108);
+      // Nothing is fetched for a picture that has been taken away.
+      await vi.advanceTimersByTimeAsync(60_000);
+      work.abort();
+      await expect(tile(9, 9, 8)).resolves.toBeNull();
+      expect(fetched).toHaveBeenCalledTimes(108);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
